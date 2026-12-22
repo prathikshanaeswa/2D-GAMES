@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chrono Gear – The Pendulum Puzzle</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="game-header">
+      <div class="brand-mark" aria-hidden="true">
+        <span class="rivet"></span>
+      </div>
+      <div class="title-group">
+        <h1 class="game-title">Chrono Gear</h1>
+        <p class="game-subtitle">The Pendulum Puzzle</p>
+      </div>
+      <div class="brand-mark" aria-hidden="true">
+        <span class="rivet"></span>
+      </div>
+    </header>
+
+    <main class="canvas-stage" aria-label="Game canvas area">
+      <div class="pocketwatch-crown" aria-hidden="true">
+        <div class="crown-ring"></div>
+        <div class="crown-stem"></div>
+      </div>
+
+      <div class="canvas-frame">
+        <canvas id="gameCanvas" role="img" aria-label="Chrono Gear steampunk pocketwatch canvas"></canvas>
+      </div>
+    </main>
+
+    <footer class="game-footer">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span class="status-text">Canvas Initialized &bull; Ready for Gameplay</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
