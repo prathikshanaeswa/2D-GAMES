@@ -39,47 +39,6 @@
       <p id="menuStatus" class="menu-status" aria-live="polite"></p>
     </main>
 
-    <!-- Level 1 HUD Overlay (Hidden on Main Menu) -->
-    <section id="levelHud" class="level-hud hidden" aria-label="Level 1 HUD">
-      <div class="hud-left">
-        <h2 class="hud-title">Level 1: First Tick</h2>
-        <p class="hud-instructions">
-          Match Platform A &amp; B cadences (drag nodes or A/D) to unlock the exit. Move: J/L &bull; Jump: Space/W
-        </p>
-      </div>
-      <div class="hud-right">
-        <span id="syncBadge" class="sync-badge">Sync: Adjusting</span>
-        <button type="button" id="resetLevelBtn" class="hud-btn">Reset</button>
-        <button type="button" id="backToMenuBtn" class="hud-btn">Menu</button>
-      </div>
-    </section>
-
-    <!-- Level Complete / Victory Overlay -->
-    <section id="levelCompleteOverlay" class="complete-overlay hidden" aria-label="Victory">
-      <div class="complete-card">
-        <p class="complete-kicker">Pocketwatch Synchronized</p>
-        <h2 class="complete-title">Victory!</h2>
-        <p class="complete-desc">You aligned the pendulum cadence and reached the brass exit door.</p>
-        <div class="complete-actions">
-          <button type="button" id="replayLevelBtn" class="btn btn-primary">Replay Level 1</button>
-          <button type="button" id="completeMenuBtn" class="btn btn-secondary">Main Menu</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- Game Over Overlay -->
-    <section id="gameOverOverlay" class="complete-overlay gameover-overlay hidden" aria-label="Game over">
-      <div class="complete-card gameover-card">
-        <p class="complete-kicker gameover-kicker">Mechanism Halted</p>
-        <h2 class="complete-title gameover-title">Game Over</h2>
-        <p class="complete-desc">You fell into the danger zone below the pocketwatch mechanism.</p>
-        <div class="complete-actions">
-          <button type="button" id="retryLevelBtn" class="btn btn-primary">Replay</button>
-          <button type="button" id="gameOverMenuBtn" class="btn btn-secondary">Main Menu</button>
-        </div>
-      </div>
-    </section>
-
     <!-- Footer Status -->
     <footer class="game-footer">
       <span class="status-dot" aria-hidden="true"></span>
