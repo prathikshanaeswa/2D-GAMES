@@ -107,9 +107,11 @@
 
       this.drawEnamelBackdrop(ctx, state);
       this.drawCaseShadowAndRings(ctx, state);
+      this.drawCrownAndBow(ctx, state);
       this.drawAmbientGears(ctx, state);
       this.drawPendulumSilhouette(ctx, state);
       this.drawPocketwatchDial(ctx, state);
+      this.drawMechanicalDetails(ctx, state);
       this.drawGlassSheen(ctx, state);
     },
 
@@ -188,7 +190,7 @@
     },
 
     drawGear(ctx, x, y, outerRadius, teeth, rotation, options = {}) {
-      const { alpha = 0.45, tone = "brass" } = options;
+      const { alpha = 0.45, tone = "brass", shadow = true, rivets = true } = options;
       const innerRadius = outerRadius * 0.84;
       const rimRadius = innerRadius * 0.78;
       const hubRadius = outerRadius * 0.27;
@@ -200,6 +202,14 @@
 
       ctx.save();
       ctx.translate(x, y);
+
+      if (shadow) {
+        ctx.shadowColor = "rgba(0, 0, 0, 0.58)";
+        ctx.shadowBlur = Math.max(8, outerRadius * 0.14);
+        ctx.shadowOffsetX = outerRadius * 0.04;
+        ctx.shadowOffsetY = outerRadius * 0.06;
+      }
+
       ctx.rotate(rotation);
       ctx.globalAlpha = alpha;
 
@@ -234,6 +244,7 @@
 
       ctx.fillStyle = bodyGrad;
       ctx.fill();
+      ctx.shadowColor = "transparent";
       ctx.strokeStyle = "rgba(255, 240, 196, 0.35)";
       ctx.lineWidth = 1;
       ctx.stroke();
@@ -259,6 +270,25 @@
         ctx.stroke();
       }
 
+      // Decorative rivets on gear rim
+      if (rivets) {
+        const rivetR = Math.max(1.5, outerRadius * 0.028);
+        const rivetOrbit = (innerRadius + rimRadius) * 0.5;
+        ctx.fillStyle = lightColor;
+        for (let r = 0; r < spokes; r++) {
+          const angle = (r * Math.PI * 2) / spokes;
+          ctx.beginPath();
+          ctx.arc(
+            Math.cos(angle) * rivetOrbit,
+            Math.sin(angle) * rivetOrbit,
+            rivetR,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+      }
+
       // Center hub
       ctx.beginPath();
       ctx.arc(0, 0, hubRadius, 0, Math.PI * 2);
@@ -272,6 +302,106 @@
       ctx.arc(0, 0, hubRadius * 0.42, 0, Math.PI * 2);
       ctx.fillStyle = CONFIG.palette.enamelEdge;
       ctx.fill();
+
+      ctx.restore();
+    },
+
+    drawCrownAndBow(ctx, state) {
+      const { centerX, centerY, dialRadius } = state;
+      const crownW = Math.max(22, dialRadius * 0.14);
+      const crownH = Math.max(12, dialRadius * 0.075);
+      const neckW = crownW * 0.58;
+      const crownTopY = centerY - dialRadius - crownH * 1.15;
+
+      ctx.save();
+      ctx.translate(centerX, 0);
+
+      // Pocketwatch bow (top loop ring)
+      const bowR = crownW * 0.72;
+      ctx.beginPath();
+      ctx.arc(0, crownTopY - bowR * 0.45, bowR, Math.PI * 0.85, Math.PI * 0.15, true);
+      ctx.strokeStyle = CONFIG.palette.brassMid;
+      ctx.lineWidth = Math.max(3, dialRadius * 0.02);
+      ctx.stroke();
+
+      // Stem neck
+      ctx.fillStyle = CONFIG.palette.bronzeMid;
+      ctx.fillRect(-neckW * 0.5, centerY - dialRadius - crownH * 0.55, neckW, crownH * 0.6);
+
+      // Knurled winding crown
+      const crownGrad = ctx.createLinearGradient(-crownW * 0.5, 0, crownW * 0.5, 0);
+      crownGrad.addColorStop(0, CONFIG.palette.brassShadow);
+      crownGrad.addColorStop(0.28, CONFIG.palette.brassLight);
+      crownGrad.addColorStop(0.65, CONFIG.palette.brassMid);
+      crownGrad.addColorStop(1, CONFIG.palette.brassShadow);
+
+      ctx.fillStyle = crownGrad;
+      ctx.strokeStyle = CONFIG.palette.brassLight;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(-crownW * 0.5, crownTopY - crownH * 0.1, crownW, crownH * 0.8, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    },
+
+    drawMechanicalDetails(ctx, state) {
+      const { centerX, centerY, dialRadius } = state;
+
+      ctx.save();
+      ctx.translate(centerX, centerY);
+
+      // Inner metallic filigree ring
+      ctx.beginPath();
+      ctx.arc(0, 0, dialRadius * 0.58, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(232, 201, 126, 0.2)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Cardinal diamond markers (XII, III, VI, IX)
+      for (let i = 0; i < 4; i++) {
+        const angle = (i * Math.PI) / 2;
+        const r = dialRadius * 0.93;
+        const size = Math.max(3.5, dialRadius * 0.022);
+        ctx.save();
+        ctx.rotate(angle);
+        ctx.translate(0, -r);
+        ctx.fillStyle = CONFIG.palette.brassLight;
+        ctx.beginPath();
+        ctx.moveTo(0, -size);
+        ctx.lineTo(size * 0.72, 0);
+        ctx.lineTo(0, size);
+        ctx.lineTo(-size * 0.72, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Decorative recessed brass screws along the inner bezel
+      const screwR = Math.max(2.5, dialRadius * 0.014);
+      const screwOrbit = dialRadius * 0.965;
+      for (let s = 0; s < 8; s++) {
+        const angle = (s * Math.PI) / 4 + Math.PI / 8;
+        const sx = Math.cos(angle) * screwOrbit;
+        const sy = Math.sin(angle) * screwOrbit;
+
+        ctx.beginPath();
+        ctx.arc(sx, sy, screwR, 0, Math.PI * 2);
+        ctx.fillStyle = CONFIG.palette.brassMid;
+        ctx.fill();
+        ctx.strokeStyle = CONFIG.palette.brassShadow;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+
+        // Screw slot
+        ctx.beginPath();
+        ctx.moveTo(sx - screwR * 0.65, sy - screwR * 0.2);
+        ctx.lineTo(sx + screwR * 0.65, sy + screwR * 0.2);
+        ctx.strokeStyle = "#1c1208";
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
 
       ctx.restore();
     },
