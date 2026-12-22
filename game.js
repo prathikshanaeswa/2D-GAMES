@@ -52,6 +52,65 @@
     elapsed: 0,
     lastTimestamp: 0,
     rafId: null,
+    // Interactive pendulum nodes state
+    nodes: [
+      { id: "A", pos: 0.28, targetPos: 0.28, color: "#5eead4", rim: "#99f6e4" },
+      { id: "B", pos: 0.7, targetPos: 0.7, color: "#fbbf24", rim: "#fde68a" },
+    ],
+    nodeMinGap: 0.16,
+    selectedNodeIndex: 0,
+    hoveredNodeIndex: -1,
+    draggingNodeIndex: -1,
+    keysHeld: { left: false, right: false },
+  };
+
+  /* ------------------------------------------------------------------------
+   * Pendulum Geometry Helper (Shared by Rendering & Input Hit-Testing)
+   * --------------------------------------------------------------------- */
+  const PendulumGeometry = {
+    getMetrics(state) {
+      const { centerX, centerY, dialRadius, elapsed } = state;
+      const pivotX = centerX;
+      const pivotY = centerY - dialRadius * 0.62;
+      const rodLength = dialRadius * 1.24;
+      const swingAngle = Math.sin(elapsed * 1.15) * 0.24;
+      const bobRadius = Math.max(15, dialRadius * 0.115);
+      const mountR = Math.max(8, dialRadius * 0.052);
+      const rodWidth = Math.max(5, dialRadius * 0.032);
+      const slotTop = rodLength * 0.14;
+      const slotBottom = rodLength * 0.82;
+      const nodeRadius = Math.max(9, dialRadius * 0.056);
+
+      return {
+        pivotX,
+        pivotY,
+        rodLength,
+        swingAngle,
+        bobRadius,
+        mountR,
+        rodWidth,
+        slotTop,
+        slotBottom,
+        nodeRadius,
+      };
+    },
+
+    nodeToWorld(metrics, pos) {
+      const localY = metrics.slotTop + (metrics.slotBottom - metrics.slotTop) * pos;
+      return {
+        x: metrics.pivotX - Math.sin(metrics.swingAngle) * localY,
+        y: metrics.pivotY + Math.cos(metrics.swingAngle) * localY,
+      };
+    },
+
+    worldToTrackPos(metrics, wx, wy) {
+      const dx = wx - metrics.pivotX;
+      const dy = wy - metrics.pivotY;
+      // Project pointer onto the swinging rod's downward axis (-sin, cos)
+      const localY = -dx * Math.sin(metrics.swingAngle) + dy * Math.cos(metrics.swingAngle);
+      const span = Math.max(1, metrics.slotBottom - metrics.slotTop);
+      return (localY - metrics.slotTop) / span;
+    },
   };
 
   /* ------------------------------------------------------------------------
@@ -400,17 +459,25 @@
     },
 
     drawPendulumSilhouette(ctx, state) {
-      const { centerX, centerY, dialRadius, elapsed } = state;
-      const pivotY = centerY - dialRadius * 0.62;
-      const rodLength = dialRadius * 1.24;
-      const swingAngle = Math.sin(elapsed * 1.15) * 0.24;
-      const bobRadius = Math.max(15, dialRadius * 0.115);
+      const { elapsed } = state;
+      const metrics = PendulumGeometry.getMetrics(state);
+      const {
+        pivotX,
+        pivotY,
+        rodLength,
+        swingAngle,
+        bobRadius,
+        mountR,
+        rodWidth,
+        slotTop,
+        slotBottom,
+        nodeRadius,
+      } = metrics;
 
       ctx.save();
-      ctx.translate(centerX, pivotY);
+      ctx.translate(pivotX, pivotY);
 
       // Fixed top pivot mount housing (does not swing)
-      const mountR = Math.max(8, dialRadius * 0.052);
       ctx.save();
       ctx.shadowColor = "rgba(0, 0, 0, 0.6)";
       ctx.shadowBlur = 8;
@@ -458,7 +525,6 @@
       ctx.shadowOffsetY = 5;
 
       // Metallic outer rod body
-      const rodWidth = Math.max(5, dialRadius * 0.032);
       const rodGrad = ctx.createLinearGradient(-rodWidth * 0.5, 0, rodWidth * 0.5, 0);
       rodGrad.addColorStop(0, CONFIG.palette.brassShadow);
       rodGrad.addColorStop(0.32, CONFIG.palette.brassLight);
@@ -470,8 +536,6 @@
 
       // Recessed center sliding guide slot
       const slotWidth = Math.max(2, rodWidth * 0.34);
-      const slotTop = rodLength * 0.14;
-      const slotBottom = rodLength * 0.82;
       ctx.shadowColor = "transparent";
       ctx.fillStyle = "rgba(18, 12, 7, 0.9)";
       ctx.fillRect(-slotWidth * 0.5, slotTop, slotWidth, slotBottom - slotTop);
@@ -492,37 +556,50 @@
       }
       ctx.restore();
 
-      // Two distinct sliding nodes along the pendulum track (visual only, no puzzle logic yet)
-      const nodes = [
-        { pos: 0.28 + Math.sin(elapsed * 0.9) * 0.025, color: "#5eead4", rim: "#99f6e4", label: "A" },
-        { pos: 0.7 + Math.cos(elapsed * 0.9) * 0.025, color: "#fbbf24", rim: "#fde68a", label: "B" },
-      ];
-      const nodeRadius = Math.max(9, dialRadius * 0.056);
-
-      nodes.forEach((node) => {
+      // Two interactive sliding nodes along the pendulum track
+      state.nodes.forEach((node, index) => {
         const ny = slotTop + (slotBottom - slotTop) * node.pos;
-        const pulse = 0.72 + Math.sin(elapsed * 2.6 + (node.label === "A" ? 0 : Math.PI)) * 0.28;
+        const isSelected = state.selectedNodeIndex === index;
+        const isHovered = state.hoveredNodeIndex === index;
+        const isDragging = state.draggingNodeIndex === index;
+        const scale = isDragging ? 1.16 : isHovered ? 1.09 : 1;
+        const pulse =
+          (isSelected ? 0.9 : 0.68) +
+          Math.sin(elapsed * 2.6 + index * Math.PI) * 0.22;
 
         ctx.save();
         ctx.translate(0, ny);
+        ctx.scale(scale, scale);
 
         // Soft interactive glow halo
-        const haloGrad = ctx.createRadialGradient(0, 0, nodeRadius * 0.5, 0, 0, nodeRadius * 1.9);
-        haloGrad.addColorStop(0, `${node.color}55`);
+        const haloRadius = isSelected || isDragging ? nodeRadius * 2.3 : nodeRadius * 1.9;
+        const haloGrad = ctx.createRadialGradient(0, 0, nodeRadius * 0.4, 0, 0, haloRadius);
+        haloGrad.addColorStop(0, `${node.color}${isSelected ? "88" : "55"}`);
         haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-        ctx.globalAlpha = pulse;
+        ctx.globalAlpha = Math.min(1, pulse);
         ctx.beginPath();
-        ctx.arc(0, 0, nodeRadius * 1.9, 0, Math.PI * 2);
+        ctx.arc(0, 0, haloRadius, 0, Math.PI * 2);
         ctx.fillStyle = haloGrad;
         ctx.fill();
         ctx.globalAlpha = 1;
+
+        // Selection ring around active node
+        if (isSelected || isDragging) {
+          ctx.beginPath();
+          ctx.arc(0, 0, nodeRadius * 1.38, 0, Math.PI * 2);
+          ctx.strokeStyle = isDragging ? "#fff5d6" : node.rim;
+          ctx.lineWidth = isDragging ? 2 : 1.5;
+          ctx.setLineDash([4, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
 
         // Horizontal brass collar clamp gripping the rod
         const collarW = nodeRadius * 2.1;
         const collarH = nodeRadius * 0.78;
         ctx.fillStyle = CONFIG.palette.brassDeep;
-        ctx.strokeStyle = CONFIG.palette.brassLight;
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = isSelected ? "#fff0c4" : CONFIG.palette.brassLight;
+        ctx.lineWidth = isSelected ? 1.5 : 1.2;
         ctx.beginPath();
         ctx.roundRect(-collarW * 0.5, -collarH * 0.5, collarW, collarH, 4);
         ctx.fill();
@@ -548,8 +625,8 @@
         ctx.fill();
 
         // Crisp outer ring for clear visual distinction
-        ctx.strokeStyle = "#fff3cf";
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = isSelected || isDragging ? "#ffffff" : "#fff3cf";
+        ctx.lineWidth = isSelected || isDragging ? 2.1 : 1.6;
         ctx.stroke();
 
         // Inner dark bezel ring + luminous core
@@ -809,6 +886,143 @@
   };
 
   /* ------------------------------------------------------------------------
+   * Interactive Node Controller (Pointer Drag + Keyboard A/D & Arrows)
+   * --------------------------------------------------------------------- */
+  const NodeController = {
+    keyboardSpeed: 0.72,
+    lerpSpeed: 16,
+
+    init(canvas) {
+      this.canvas = canvas;
+
+      canvas.addEventListener("pointerdown", (e) => this.onPointerDown(e));
+      window.addEventListener("pointermove", (e) => this.onPointerMove(e));
+      window.addEventListener("pointerup", () => this.onPointerUp());
+      window.addEventListener("pointercancel", () => this.onPointerUp());
+
+      window.addEventListener("keydown", (e) => this.onKeyDown(e));
+      window.addEventListener("keyup", (e) => this.onKeyUp(e));
+    },
+
+    getPointerCoords(e) {
+      const rect = this.canvas.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+      };
+    },
+
+    hitTestNode(x, y) {
+      const metrics = PendulumGeometry.getMetrics(State);
+      const hitRadius = metrics.nodeRadius * 1.6;
+
+      for (let i = State.nodes.length - 1; i >= 0; i--) {
+        const pos = PendulumGeometry.nodeToWorld(metrics, State.nodes[i].pos);
+        const dx = x - pos.x;
+        const dy = y - pos.y;
+        if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+          return i;
+        }
+      }
+      return -1;
+    },
+
+    clampNodeTarget(index, desired) {
+      const gap = State.nodeMinGap;
+      let min = 0;
+      let max = 1;
+
+      if (index === 0) {
+        max = Math.max(0, State.nodes[1].targetPos - gap);
+      } else {
+        min = Math.min(1, State.nodes[0].targetPos + gap);
+      }
+
+      return Math.min(max, Math.max(min, desired));
+    },
+
+    onPointerDown(e) {
+      const { x, y } = this.getPointerCoords(e);
+      const hitIndex = this.hitTestNode(x, y);
+      if (hitIndex === -1) return;
+
+      State.selectedNodeIndex = hitIndex;
+      State.draggingNodeIndex = hitIndex;
+      this.canvas.style.cursor = "grabbing";
+
+      const metrics = PendulumGeometry.getMetrics(State);
+      const rawPos = PendulumGeometry.worldToTrackPos(metrics, x, y);
+      State.nodes[hitIndex].targetPos = this.clampNodeTarget(hitIndex, rawPos);
+    },
+
+    onPointerMove(e) {
+      const { x, y } = this.getPointerCoords(e);
+
+      if (State.draggingNodeIndex !== -1) {
+        const metrics = PendulumGeometry.getMetrics(State);
+        const rawPos = PendulumGeometry.worldToTrackPos(metrics, x, y);
+        State.nodes[State.draggingNodeIndex].targetPos = this.clampNodeTarget(
+          State.draggingNodeIndex,
+          rawPos
+        );
+        return;
+      }
+
+      const hitIndex = this.hitTestNode(x, y);
+      State.hoveredNodeIndex = hitIndex;
+      this.canvas.style.cursor = hitIndex !== -1 ? "grab" : "default";
+    },
+
+    onPointerUp() {
+      if (State.draggingNodeIndex !== -1) {
+        State.draggingNodeIndex = -1;
+        this.canvas.style.cursor = State.hoveredNodeIndex !== -1 ? "grab" : "default";
+      }
+    },
+
+    onKeyDown(e) {
+      const key = e.key.toLowerCase();
+      if (key === "a" || e.key === "ArrowLeft") {
+        State.keysHeld.left = true;
+      } else if (key === "d" || e.key === "ArrowRight") {
+        State.keysHeld.right = true;
+      } else if (key === "1") {
+        State.selectedNodeIndex = 0;
+      } else if (key === "2") {
+        State.selectedNodeIndex = 1;
+      } else if (key === "tab") {
+        e.preventDefault();
+        State.selectedNodeIndex = State.selectedNodeIndex === 0 ? 1 : 0;
+      }
+    },
+
+    onKeyUp(e) {
+      const key = e.key.toLowerCase();
+      if (key === "a" || e.key === "ArrowLeft") {
+        State.keysHeld.left = false;
+      } else if (key === "d" || e.key === "ArrowRight") {
+        State.keysHeld.right = false;
+      }
+    },
+
+    update(delta) {
+      const idx = State.selectedNodeIndex;
+      const moveDir = (State.keysHeld.right ? 1 : 0) - (State.keysHeld.left ? 1 : 0);
+
+      if (moveDir !== 0 && State.draggingNodeIndex === -1) {
+        const next = State.nodes[idx].targetPos + moveDir * this.keyboardSpeed * delta;
+        State.nodes[idx].targetPos = this.clampNodeTarget(idx, next);
+      }
+
+      // Smoothly interpolate node positions in real time
+      const alpha = 1 - Math.exp(-this.lerpSpeed * delta);
+      State.nodes.forEach((node) => {
+        node.pos += (node.targetPos - node.pos) * alpha;
+      });
+    },
+  };
+
+  /* ------------------------------------------------------------------------
    * Main Animation Loop
    * --------------------------------------------------------------------- */
   const Loop = {
@@ -820,6 +1034,7 @@
         State.lastTimestamp = now;
         State.elapsed += delta;
 
+        NodeController.update(delta);
         ThemeRenderer.render(CanvasManager.ctx, State);
         State.rafId = window.requestAnimationFrame(tick);
       };
@@ -863,6 +1078,7 @@
   const App = {
     init() {
       CanvasManager.init(CONFIG.canvasId);
+      NodeController.init(CanvasManager.canvas);
       MenuUI.init();
       Loop.start();
     },
