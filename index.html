@@ -13,34 +13,36 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <header class="game-header">
-      <div class="brand-mark" aria-hidden="true">
-        <span class="rivet"></span>
-      </div>
-      <div class="title-group">
-        <h1 class="game-title">Chrono Gear</h1>
-        <p class="game-subtitle">The Pendulum Puzzle</p>
-      </div>
-      <div class="brand-mark" aria-hidden="true">
-        <span class="rivet"></span>
-      </div>
-    </header>
+  <div class="game-viewport">
+    <canvas id="gameCanvas" role="img" aria-label="Chrono Gear steampunk pocketwatch canvas"></canvas>
 
-    <main class="canvas-stage" aria-label="Game canvas area">
-      <div class="pocketwatch-crown" aria-hidden="true">
-        <div class="crown-ring"></div>
-        <div class="crown-stem"></div>
+    <!-- Main Menu Overlay -->
+    <main class="menu-overlay" aria-label="Main menu">
+      <div class="menu-emblem" aria-hidden="true">
+        <span class="emblem-line"></span>
+        <span class="emblem-jewel"></span>
+        <span class="emblem-line"></span>
       </div>
 
-      <div class="canvas-frame">
-        <canvas id="gameCanvas" role="img" aria-label="Chrono Gear steampunk pocketwatch canvas"></canvas>
-      </div>
+      <h1 class="game-title">CHRONO GEAR</h1>
+      <p class="game-subtitle">The Pendulum Puzzle</p>
+
+      <nav class="menu-actions" aria-label="Game navigation">
+        <button type="button" id="startGameBtn" class="btn btn-primary">
+          Start Game
+        </button>
+        <button type="button" id="levelSelectBtn" class="btn btn-secondary">
+          Level Selection
+        </button>
+      </nav>
+
+      <p id="menuStatus" class="menu-status" aria-live="polite"></p>
     </main>
 
+    <!-- Footer Status -->
     <footer class="game-footer">
       <span class="status-dot" aria-hidden="true"></span>
-      <span class="status-text">Canvas Initialized &bull; Ready for Gameplay</span>
+      <span class="status-text">Main Screen &bull; Ready</span>
     </footer>
   </div>
 

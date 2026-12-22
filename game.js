@@ -17,18 +17,21 @@
     canvasId: "gameCanvas",
     maxDeltaSeconds: 0.05,
     palette: {
-      enamelCenter: "#1f1a15",
-      enamelMid: "#14110e",
-      enamelEdge: "#090807",
-      brassLight: "#f0d696",
-      brassMid: "#c59b4b",
-      brassDeep: "#7d5a21",
-      brassShadow: "#3d2a0d",
+      enamelCenter: "#241911",
+      enamelMid: "#17100b",
+      enamelEdge: "#090604",
+      brassLight: "#f4dc9e",
+      brassMid: "#c99b49",
+      brassDeep: "#80581e",
+      brassShadow: "#3a250a",
+      bronzeLight: "#c88d55",
+      bronzeMid: "#945f32",
+      bronzeDeep: "#523117",
       copper: "#a8643a",
       ivory: "#f3e6c9",
       ivorySoft: "rgba(243, 230, 201, 0.58)",
       goldLine: "rgba(232, 201, 126, 0.24)",
-      goldLineStrong: "rgba(232, 201, 126, 0.52)",
+      goldLineStrong: "rgba(232, 201, 126, 0.58)",
     },
     romanNumerals: [
       "XII", "I", "II", "III", "IV", "V",
@@ -99,56 +102,134 @@
   };
 
   /* ------------------------------------------------------------------------
-   * Theme Renderer (Ambient Pocketwatch Dial, Gears & Pendulum)
+   * Theme Renderer (Detailed Pocketwatch Dial, Brass Gears & Lighting)
    * --------------------------------------------------------------------- */
   const ThemeRenderer = {
     render(ctx, state) {
       ctx.clearRect(0, 0, state.width, state.height);
 
       this.drawEnamelBackdrop(ctx, state);
+      this.drawCaseShadowAndRings(ctx, state);
       this.drawAmbientGears(ctx, state);
       this.drawPendulumSilhouette(ctx, state);
       this.drawPocketwatchDial(ctx, state);
+      this.drawMechanicalDetails(ctx, state);
+      this.drawGlassSheen(ctx, state);
       this.drawCenterEmblem(ctx, state);
     },
 
     drawEnamelBackdrop(ctx, state) {
-      const { width, height, centerX, centerY } = state;
-      const maxR = Math.max(width, height) * 0.72;
+      const { width, height, centerX, centerY, dialRadius } = state;
+      const maxR = Math.max(width, height) * 0.74;
 
       const gradient = ctx.createRadialGradient(
-        centerX,
-        centerY * 0.92,
-        10,
+        centerX - dialRadius * 0.14,
+        centerY - dialRadius * 0.18,
+        12,
         centerX,
         centerY,
         maxR
       );
-      gradient.addColorStop(0, CONFIG.palette.enamelCenter);
-      gradient.addColorStop(0.55, CONFIG.palette.enamelMid);
+      gradient.addColorStop(0, "#2f2014");
+      gradient.addColorStop(0.32, CONFIG.palette.enamelCenter);
+      gradient.addColorStop(0.68, CONFIG.palette.enamelMid);
       gradient.addColorStop(1, CONFIG.palette.enamelEdge);
 
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, width, height);
+
+      // Subtle concentric lathe (guilloche) rings inside the dial
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      ctx.strokeStyle = "rgba(210, 168, 92, 0.045)";
+      ctx.lineWidth = 1;
+      for (let r = dialRadius * 0.25; r < dialRadius * 0.96; r += dialRadius * 0.07) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     },
 
-    drawGear(ctx, x, y, outerRadius, teeth, rotation, alpha) {
+    drawCaseShadowAndRings(ctx, state) {
+      const { centerX, centerY, dialRadius } = state;
+
+      ctx.save();
+      ctx.translate(centerX, centerY);
+
+      // Soft ambient shadow beneath the pocketwatch case
+      const outerR = dialRadius * 1.12;
+      const shadowGrad = ctx.createRadialGradient(
+        dialRadius * 0.04,
+        dialRadius * 0.06,
+        dialRadius * 0.82,
+        dialRadius * 0.04,
+        dialRadius * 0.06,
+        outerR * 1.18
+      );
+      shadowGrad.addColorStop(0, "rgba(0, 0, 0, 0.65)");
+      shadowGrad.addColorStop(0.6, "rgba(0, 0, 0, 0.28)");
+      shadowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR * 1.2, 0, Math.PI * 2);
+      ctx.fillStyle = shadowGrad;
+      ctx.fill();
+
+      // Deep outer bronze ring
+      ctx.beginPath();
+      ctx.arc(0, 0, dialRadius * 1.07, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(148, 95, 50, 0.34)";
+      ctx.lineWidth = Math.max(2, dialRadius * 0.022);
+      ctx.stroke();
+
+      // Recessed dark brown channel
+      ctx.beginPath();
+      ctx.arc(0, 0, dialRadius * 1.03, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(14, 9, 5, 0.85)";
+      ctx.lineWidth = Math.max(3, dialRadius * 0.03);
+      ctx.stroke();
+
+      ctx.restore();
+    },
+
+    drawGear(ctx, x, y, outerRadius, teeth, rotation, options = {}) {
+      const {
+        alpha = 0.45,
+        tone = "brass",
+        shadow = true,
+        rivets = true,
+      } = options;
+
       const innerRadius = outerRadius * 0.84;
-      const hubRadius = outerRadius * 0.28;
+      const rimRadius = innerRadius * 0.78;
+      const hubRadius = outerRadius * 0.27;
       const step = (Math.PI * 2) / teeth;
+
+      const lightColor = tone === "bronze" ? CONFIG.palette.bronzeLight : CONFIG.palette.brassLight;
+      const midColor = tone === "bronze" ? CONFIG.palette.bronzeMid : CONFIG.palette.brassMid;
+      const deepColor = tone === "bronze" ? CONFIG.palette.bronzeDeep : CONFIG.palette.brassDeep;
 
       ctx.save();
       ctx.translate(x, y);
+
+      if (shadow) {
+        ctx.shadowColor = "rgba(0, 0, 0, 0.58)";
+        ctx.shadowBlur = Math.max(8, outerRadius * 0.14);
+        ctx.shadowOffsetX = outerRadius * 0.04;
+        ctx.shadowOffsetY = outerRadius * 0.06;
+      }
+
       ctx.rotate(rotation);
       ctx.globalAlpha = alpha;
 
-      // Gear teeth & outer body
+      // Gear teeth & outer body path
       ctx.beginPath();
       for (let i = 0; i < teeth; i++) {
         const a0 = i * step;
-        const a1 = a0 + step * 0.22;
+        const a1 = a0 + step * 0.2;
         const a2 = a0 + step * 0.5;
-        const a3 = a0 + step * 0.72;
+        const a3 = a0 + step * 0.7;
 
         if (i === 0) {
           ctx.moveTo(Math.cos(a0) * innerRadius, Math.sin(a0) * innerRadius);
@@ -161,39 +242,97 @@
       }
       ctx.closePath();
 
-      ctx.strokeStyle = CONFIG.palette.brassMid;
-      ctx.lineWidth = Math.max(1.2, outerRadius * 0.03);
-      ctx.fillStyle = "rgba(140, 102, 38, 0.14)";
+      const bodyGrad = ctx.createLinearGradient(
+        -outerRadius,
+        -outerRadius,
+        outerRadius,
+        outerRadius
+      );
+      bodyGrad.addColorStop(0, lightColor);
+      bodyGrad.addColorStop(0.45, midColor);
+      bodyGrad.addColorStop(1, deepColor);
+
+      ctx.fillStyle = bodyGrad;
+      ctx.globalAlpha = alpha * 0.36;
       ctx.fill();
+
+      ctx.shadowColor = "transparent";
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = midColor;
+      ctx.lineWidth = Math.max(1.2, outerRadius * 0.028);
       ctx.stroke();
 
-      // Inner cutout ring
+      // Inner recessed rim
       ctx.beginPath();
-      ctx.arc(0, 0, innerRadius * 0.76, 0, Math.PI * 2);
-      ctx.strokeStyle = CONFIG.palette.goldLine;
-      ctx.lineWidth = Math.max(1, outerRadius * 0.02);
+      ctx.arc(0, 0, rimRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = lightColor;
+      ctx.lineWidth = Math.max(1, outerRadius * 0.018);
+      ctx.globalAlpha = alpha * 0.55;
       ctx.stroke();
 
       // Spokes
       const spokes = Math.min(6, Math.max(4, Math.floor(teeth / 3)));
+      ctx.globalAlpha = alpha * 0.85;
       for (let s = 0; s < spokes; s++) {
         const angle = (s * Math.PI * 2) / spokes;
         ctx.beginPath();
         ctx.moveTo(Math.cos(angle) * hubRadius, Math.sin(angle) * hubRadius);
-        ctx.lineTo(Math.cos(angle) * innerRadius * 0.76, Math.sin(angle) * innerRadius * 0.76);
-        ctx.strokeStyle = CONFIG.palette.brassDeep;
-        ctx.lineWidth = Math.max(2, outerRadius * 0.05);
+        ctx.lineTo(Math.cos(angle) * rimRadius, Math.sin(angle) * rimRadius);
+        ctx.strokeStyle = deepColor;
+        ctx.lineWidth = Math.max(2.2, outerRadius * 0.055);
         ctx.stroke();
+
+        // Thin specular edge on spoke
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(angle) * hubRadius, Math.sin(angle) * hubRadius);
+        ctx.lineTo(Math.cos(angle) * rimRadius, Math.sin(angle) * rimRadius);
+        ctx.strokeStyle = lightColor;
+        ctx.lineWidth = Math.max(0.8, outerRadius * 0.014);
+        ctx.globalAlpha = alpha * 0.4;
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.85;
       }
 
-      // Center hub
+      // Rivets along the rim
+      if (rivets) {
+        const rivetR = Math.max(1.4, outerRadius * 0.024);
+        for (let s = 0; s < spokes; s++) {
+          const angle = (s * Math.PI * 2) / spokes;
+          const rx = Math.cos(angle) * (rimRadius * 1.07);
+          const ry = Math.sin(angle) * (rimRadius * 1.07);
+          ctx.beginPath();
+          ctx.arc(rx, ry, rivetR, 0, Math.PI * 2);
+          ctx.fillStyle = lightColor;
+          ctx.fill();
+        }
+      }
+
+      // Center hub with radial metallic sheen
+      const hubGrad = ctx.createRadialGradient(
+        -hubRadius * 0.3,
+        -hubRadius * 0.3,
+        hubRadius * 0.1,
+        0,
+        0,
+        hubRadius
+      );
+      hubGrad.addColorStop(0, lightColor);
+      hubGrad.addColorStop(0.55, midColor);
+      hubGrad.addColorStop(1, CONFIG.palette.brassShadow);
+
       ctx.beginPath();
       ctx.arc(0, 0, hubRadius, 0, Math.PI * 2);
-      ctx.fillStyle = CONFIG.palette.brassShadow;
+      ctx.fillStyle = hubGrad;
       ctx.fill();
-      ctx.strokeStyle = CONFIG.palette.brassLight;
-      ctx.lineWidth = Math.max(1, outerRadius * 0.025);
+      ctx.strokeStyle = lightColor;
+      ctx.lineWidth = Math.max(1, outerRadius * 0.02);
       ctx.stroke();
+
+      // Center axle pin
+      ctx.beginPath();
+      ctx.arc(0, 0, hubRadius * 0.3, 0, Math.PI * 2);
+      ctx.fillStyle = CONFIG.palette.enamelEdge;
+      ctx.fill();
 
       ctx.restore();
     },
@@ -201,85 +340,286 @@
     drawAmbientGears(ctx, state) {
       const { centerX, centerY, dialRadius, elapsed } = state;
 
-      // Subtle interlocking decorative gears in the background
+      // Back layer: larger, slower bronze gears for depth
       this.drawGear(
         ctx,
-        centerX - dialRadius * 0.78,
-        centerY - dialRadius * 0.42,
-        dialRadius * 0.42,
+        centerX - dialRadius * 0.92,
+        centerY + dialRadius * 0.04,
+        dialRadius * 0.56,
+        18,
+        elapsed * 0.06,
+        { alpha: 0.24, tone: "bronze", rivets: true }
+      );
+      this.drawGear(
+        ctx,
+        centerX + dialRadius * 0.94,
+        centerY - dialRadius * 0.16,
+        dialRadius * 0.52,
+        16,
+        -elapsed * 0.07,
+        { alpha: 0.24, tone: "bronze", rivets: true }
+      );
+
+      // Mid layer: interlocking brass & gold gears
+      this.drawGear(
+        ctx,
+        centerX - dialRadius * 0.74,
+        centerY - dialRadius * 0.44,
+        dialRadius * 0.38,
         14,
         elapsed * 0.12,
-        0.35
+        { alpha: 0.38, tone: "brass", rivets: true }
       );
       this.drawGear(
         ctx,
-        centerX + dialRadius * 0.82,
-        centerY + dialRadius * 0.36,
-        dialRadius * 0.48,
+        centerX + dialRadius * 0.76,
+        centerY + dialRadius * 0.4,
+        dialRadius * 0.44,
         16,
         -elapsed * 0.1,
-        0.32
+        { alpha: 0.36, tone: "brass", rivets: true }
       );
       this.drawGear(
         ctx,
-        centerX + dialRadius * 0.56,
-        centerY - dialRadius * 0.54,
-        dialRadius * 0.28,
+        centerX + dialRadius * 0.52,
+        centerY - dialRadius * 0.56,
+        dialRadius * 0.24,
         10,
-        elapsed * 0.18,
-        0.25
+        elapsed * 0.2,
+        { alpha: 0.3, tone: "bronze", rivets: false }
       );
       this.drawGear(
         ctx,
-        centerX - dialRadius * 0.55,
+        centerX - dialRadius * 0.52,
         centerY + dialRadius * 0.58,
-        dialRadius * 0.26,
+        dialRadius * 0.25,
         10,
-        -elapsed * 0.16,
-        0.24
+        -elapsed * 0.18,
+        { alpha: 0.3, tone: "brass", rivets: false }
       );
     },
 
     drawPendulumSilhouette(ctx, state) {
       const { centerX, centerY, dialRadius, elapsed } = state;
-      const pivotY = centerY - dialRadius * 0.1;
-      const rodLength = dialRadius * 0.88;
-      const swingAngle = Math.sin(elapsed * 1.15) * 0.26;
-      const bobRadius = Math.max(10, dialRadius * 0.095);
+      const pivotY = centerY - dialRadius * 0.62;
+      const rodLength = dialRadius * 1.24;
+      const swingAngle = Math.sin(elapsed * 1.15) * 0.24;
+      const bobRadius = Math.max(15, dialRadius * 0.115);
 
       ctx.save();
       ctx.translate(centerX, pivotY);
-      ctx.rotate(swingAngle);
 
-      // Rod
+      // Fixed top pivot mount housing (does not swing)
+      const mountR = Math.max(8, dialRadius * 0.052);
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.6)";
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
+
+      const mountGrad = ctx.createRadialGradient(
+        -mountR * 0.3,
+        -mountR * 0.3,
+        mountR * 0.1,
+        0,
+        0,
+        mountR
+      );
+      mountGrad.addColorStop(0, CONFIG.palette.brassLight);
+      mountGrad.addColorStop(0.55, CONFIG.palette.brassMid);
+      mountGrad.addColorStop(1, CONFIG.palette.brassShadow);
+
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(0, rodLength);
-      ctx.strokeStyle = "rgba(197, 155, 75, 0.36)";
-      ctx.lineWidth = Math.max(1.5, dialRadius * 0.014);
+      ctx.arc(0, 0, mountR, 0, Math.PI * 2);
+      ctx.fillStyle = mountGrad;
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = CONFIG.palette.brassLight;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      // Pendulum bob
+      // Inner copper jewel bearing on pivot
+      ctx.beginPath();
+      ctx.arc(0, 0, mountR * 0.36, 0, Math.PI * 2);
+      ctx.fillStyle = CONFIG.palette.copper;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 240, 200, 0.7)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.restore();
+
+      // Swinging assembly
+      ctx.rotate(swingAngle);
+
+      // Subtle shadow behind rod & bob
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.62)";
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetX = 4;
+      ctx.shadowOffsetY = 5;
+
+      // Metallic outer rod body
+      const rodWidth = Math.max(5, dialRadius * 0.032);
+      const rodGrad = ctx.createLinearGradient(-rodWidth * 0.5, 0, rodWidth * 0.5, 0);
+      rodGrad.addColorStop(0, CONFIG.palette.brassShadow);
+      rodGrad.addColorStop(0.32, CONFIG.palette.brassLight);
+      rodGrad.addColorStop(0.62, CONFIG.palette.brassMid);
+      rodGrad.addColorStop(1, CONFIG.palette.bronzeDeep);
+
+      ctx.fillStyle = rodGrad;
+      ctx.fillRect(-rodWidth * 0.5, mountR * 0.5, rodWidth, rodLength - mountR * 0.5);
+
+      // Recessed center sliding guide slot
+      const slotWidth = Math.max(2, rodWidth * 0.34);
+      const slotTop = rodLength * 0.14;
+      const slotBottom = rodLength * 0.82;
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = "rgba(18, 12, 7, 0.9)";
+      ctx.fillRect(-slotWidth * 0.5, slotTop, slotWidth, slotBottom - slotTop);
+
+      // Fine graduation ticks along both sides of the rod
+      ctx.strokeStyle = "rgba(244, 220, 158, 0.34)";
+      ctx.lineWidth = 1;
+      const tickCount = 12;
+      for (let i = 0; i <= tickCount; i++) {
+        const ty = slotTop + ((slotBottom - slotTop) * i) / tickCount;
+        const tickLen = i % 3 === 0 ? rodWidth * 0.92 : rodWidth * 0.68;
+        ctx.beginPath();
+        ctx.moveTo(-tickLen, ty);
+        ctx.lineTo(-rodWidth * 0.55, ty);
+        ctx.moveTo(rodWidth * 0.55, ty);
+        ctx.lineTo(tickLen, ty);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Two distinct sliding nodes along the pendulum track (visual only, no puzzle logic yet)
+      const nodes = [
+        { pos: 0.28 + Math.sin(elapsed * 0.9) * 0.025, color: "#5eead4", rim: "#99f6e4", label: "A" },
+        { pos: 0.7 + Math.cos(elapsed * 0.9) * 0.025, color: "#fbbf24", rim: "#fde68a", label: "B" },
+      ];
+      const nodeRadius = Math.max(9, dialRadius * 0.056);
+
+      nodes.forEach((node) => {
+        const ny = slotTop + (slotBottom - slotTop) * node.pos;
+        const pulse = 0.72 + Math.sin(elapsed * 2.6 + (node.label === "A" ? 0 : Math.PI)) * 0.28;
+
+        ctx.save();
+        ctx.translate(0, ny);
+
+        // Soft interactive glow halo
+        const haloGrad = ctx.createRadialGradient(0, 0, nodeRadius * 0.5, 0, 0, nodeRadius * 1.9);
+        haloGrad.addColorStop(0, `${node.color}55`);
+        haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.globalAlpha = pulse;
+        ctx.beginPath();
+        ctx.arc(0, 0, nodeRadius * 1.9, 0, Math.PI * 2);
+        ctx.fillStyle = haloGrad;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        // Horizontal brass collar clamp gripping the rod
+        const collarW = nodeRadius * 2.1;
+        const collarH = nodeRadius * 0.78;
+        ctx.fillStyle = CONFIG.palette.brassDeep;
+        ctx.strokeStyle = CONFIG.palette.brassLight;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(-collarW * 0.5, -collarH * 0.5, collarW, collarH, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Main circular node body
+        const bodyGrad = ctx.createRadialGradient(
+          -nodeRadius * 0.28,
+          -nodeRadius * 0.28,
+          nodeRadius * 0.12,
+          0,
+          0,
+          nodeRadius
+        );
+        bodyGrad.addColorStop(0, "#fff8e1");
+        bodyGrad.addColorStop(0.35, node.rim);
+        bodyGrad.addColorStop(0.75, node.color);
+        bodyGrad.addColorStop(1, "#2a1b08");
+
+        ctx.beginPath();
+        ctx.arc(0, 0, nodeRadius, 0, Math.PI * 2);
+        ctx.fillStyle = bodyGrad;
+        ctx.fill();
+
+        // Crisp outer ring for clear visual distinction
+        ctx.strokeStyle = "#fff3cf";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Inner dark bezel ring + luminous core
+        ctx.beginPath();
+        ctx.arc(0, 0, nodeRadius * 0.48, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(20, 14, 8, 0.7)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, nodeRadius * 0.24, 0, Math.PI * 2);
+        ctx.fillStyle = "#fffaf0";
+        ctx.fill();
+
+        ctx.restore();
+      });
+
+      // Brass weight (bob) at the bottom of the rod
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetX = 4;
+      ctx.shadowOffsetY = 6;
+
       const bobGrad = ctx.createRadialGradient(
-        -bobRadius * 0.28,
-        rodLength - bobRadius * 0.28,
+        -bobRadius * 0.32,
+        rodLength - bobRadius * 0.32,
         bobRadius * 0.1,
         0,
         rodLength,
         bobRadius
       );
-      bobGrad.addColorStop(0, "rgba(240, 214, 150, 0.55)");
-      bobGrad.addColorStop(0.65, "rgba(197, 155, 75, 0.32)");
-      bobGrad.addColorStop(1, "rgba(61, 42, 13, 0.45)");
+      bobGrad.addColorStop(0, "#fff0c2");
+      bobGrad.addColorStop(0.35, CONFIG.palette.brassLight);
+      bobGrad.addColorStop(0.72, CONFIG.palette.brassMid);
+      bobGrad.addColorStop(1, CONFIG.palette.brassShadow);
 
       ctx.beginPath();
       ctx.arc(0, rodLength, bobRadius, 0, Math.PI * 2);
       ctx.fillStyle = bobGrad;
       ctx.fill();
-      ctx.strokeStyle = "rgba(232, 201, 126, 0.42)";
-      ctx.lineWidth = 1.5;
+
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = CONFIG.palette.brassLight;
+      ctx.lineWidth = 1.8;
       ctx.stroke();
 
+      // Concentric engraved rings on the brass weight
+      ctx.beginPath();
+      ctx.arc(0, rodLength, bobRadius * 0.74, 0, Math.PI * 2);
+      ctx.strokeStyle = CONFIG.palette.brassShadow;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, rodLength, bobRadius * 0.48, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255, 240, 200, 0.5)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Center rivet on the bob
+      ctx.beginPath();
+      ctx.arc(0, rodLength, bobRadius * 0.18, 0, Math.PI * 2);
+      ctx.fillStyle = CONFIG.palette.copper;
+      ctx.fill();
+      ctx.strokeStyle = CONFIG.palette.brassLight;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.restore();
       ctx.restore();
     },
 
@@ -297,43 +637,50 @@
         dialRadius
       );
       bezelGrad.addColorStop(0, CONFIG.palette.brassLight);
-      bezelGrad.addColorStop(0.35, CONFIG.palette.brassMid);
-      bezelGrad.addColorStop(0.7, CONFIG.palette.brassDeep);
+      bezelGrad.addColorStop(0.28, CONFIG.palette.brassMid);
+      bezelGrad.addColorStop(0.58, CONFIG.palette.bronzeDeep);
+      bezelGrad.addColorStop(0.82, CONFIG.palette.brassMid);
       bezelGrad.addColorStop(1, CONFIG.palette.brassLight);
 
       ctx.beginPath();
       ctx.arc(0, 0, dialRadius, 0, Math.PI * 2);
       ctx.strokeStyle = bezelGrad;
-      ctx.lineWidth = Math.max(3, dialRadius * 0.032);
+      ctx.lineWidth = Math.max(4, dialRadius * 0.038);
       ctx.stroke();
 
-      // Inner filigree ring
+      // Fine inner highlight rim
+      ctx.beginPath();
+      ctx.arc(0, 0, dialRadius * 0.96, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255, 240, 196, 0.28)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Chapter ring border
       ctx.beginPath();
       ctx.arc(0, 0, dialRadius * 0.91, 0, Math.PI * 2);
       ctx.strokeStyle = CONFIG.palette.goldLineStrong;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
 
       // Minute / hour tick marks
       for (let i = 0; i < 60; i++) {
         const angle = (i * Math.PI * 2) / 60 - Math.PI / 2;
         const isHour = i % 5 === 0;
-        const outerR = dialRadius * 0.89;
-        const innerR = isHour ? dialRadius * 0.81 : dialRadius * 0.85;
+        const outerR = dialRadius * 0.895;
+        const innerR = isHour ? dialRadius * 0.8 : dialRadius * 0.852;
 
         ctx.beginPath();
         ctx.moveTo(Math.cos(angle) * innerR, Math.sin(angle) * innerR);
         ctx.lineTo(Math.cos(angle) * outerR, Math.sin(angle) * outerR);
         ctx.strokeStyle = isHour ? CONFIG.palette.brassLight : CONFIG.palette.goldLineStrong;
-        ctx.lineWidth = isHour ? 2 : 1;
+        ctx.lineWidth = isHour ? 2.2 : 1;
         ctx.stroke();
       }
 
-      // Roman numerals
+      // Roman numerals with subtle drop shadow
       const numeralRadius = dialRadius * 0.72;
       const fontSize = Math.max(10, Math.floor(dialRadius * 0.088));
       ctx.font = `600 ${fontSize}px "Cinzel", Georgia, serif`;
-      ctx.fillStyle = "rgba(243, 230, 201, 0.78)";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
@@ -341,15 +688,100 @@
         const angle = (i * Math.PI * 2) / 12 - Math.PI / 2;
         const x = Math.cos(angle) * numeralRadius;
         const y = Math.sin(angle) * numeralRadius;
+
+        ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+        ctx.fillText(CONFIG.romanNumerals[i], x + 1, y + 1.5);
+
+        ctx.fillStyle = "rgba(244, 224, 178, 0.84)";
         ctx.fillText(CONFIG.romanNumerals[i], x, y);
       }
 
-      // Inner hairline circle
+      // Inner hairline circles
       ctx.beginPath();
-      ctx.arc(0, 0, dialRadius * 0.56, 0, Math.PI * 2);
+      ctx.arc(0, 0, dialRadius * 0.61, 0, Math.PI * 2);
       ctx.strokeStyle = CONFIG.palette.goldLine;
       ctx.lineWidth = 1;
       ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, dialRadius * 0.56, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(200, 141, 85, 0.18)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.restore();
+    },
+
+    drawMechanicalDetails(ctx, state) {
+      const { centerX, centerY, dialRadius } = state;
+
+      ctx.save();
+      ctx.translate(centerX, centerY);
+
+      // 8 decorative brass rivets evenly spaced around the bezel
+      const rivetDist = dialRadius * 1.002;
+      const rivetR = Math.max(2, dialRadius * 0.011);
+      for (let i = 0; i < 8; i++) {
+        const angle = (i * Math.PI * 2) / 8 + Math.PI / 8;
+        const rx = Math.cos(angle) * rivetDist;
+        const ry = Math.sin(angle) * rivetDist;
+
+        ctx.beginPath();
+        ctx.arc(rx, ry, rivetR, 0, Math.PI * 2);
+        ctx.fillStyle = CONFIG.palette.brassLight;
+        ctx.fill();
+        ctx.strokeStyle = CONFIG.palette.brassShadow;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+
+      // Decorative compass/cardinal diamonds at 12, 3, 6, 9 o'clock outside the ticks
+      const diamondDist = dialRadius * 0.935;
+      const dSize = Math.max(2.5, dialRadius * 0.014);
+      ctx.fillStyle = CONFIG.palette.brassLight;
+      for (let i = 0; i < 4; i++) {
+        const angle = (i * Math.PI) / 2;
+        const dx = Math.cos(angle) * diamondDist;
+        const dy = Math.sin(angle) * diamondDist;
+        ctx.save();
+        ctx.translate(dx, dy);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(0, -dSize);
+        ctx.lineTo(dSize * 0.7, 0);
+        ctx.lineTo(0, dSize);
+        ctx.lineTo(-dSize * 0.7, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    },
+
+    drawGlassSheen(ctx, state) {
+      const { centerX, centerY, dialRadius } = state;
+
+      ctx.save();
+      ctx.translate(centerX, centerY);
+
+      // Soft warm specular arc simulating domed watch crystal
+      const sheenGrad = ctx.createRadialGradient(
+        -dialRadius * 0.38,
+        -dialRadius * 0.42,
+        dialRadius * 0.05,
+        -dialRadius * 0.25,
+        -dialRadius * 0.25,
+        dialRadius * 0.95
+      );
+      sheenGrad.addColorStop(0, "rgba(255, 240, 200, 0.09)");
+      sheenGrad.addColorStop(0.45, "rgba(255, 240, 200, 0.03)");
+      sheenGrad.addColorStop(1, "rgba(255, 240, 200, 0)");
+
+      ctx.beginPath();
+      ctx.arc(0, 0, dialRadius * 0.98, 0, Math.PI * 2);
+      ctx.fillStyle = sheenGrad;
+      ctx.fill();
 
       ctx.restore();
     },
@@ -360,40 +792,17 @@
       ctx.save();
       ctx.translate(centerX, centerY);
 
-      // Subtle dark plate behind text for crisp readability
-      const plateR = dialRadius * 0.44;
-      const plateGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, plateR);
-      plateGrad.addColorStop(0, "rgba(18, 14, 11, 0.88)");
-      plateGrad.addColorStop(0.75, "rgba(18, 14, 11, 0.55)");
-      plateGrad.addColorStop(1, "rgba(18, 14, 11, 0)");
+      // Subtle dark vignette plate behind the HTML menu overlay for crisp readability
+      const plateR = dialRadius * 0.62;
+      const plateGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, plateR);
+      plateGrad.addColorStop(0, "rgba(12, 9, 6, 0.8)");
+      plateGrad.addColorStop(0.68, "rgba(12, 9, 6, 0.52)");
+      plateGrad.addColorStop(1, "rgba(12, 9, 6, 0)");
 
       ctx.beginPath();
       ctx.arc(0, 0, plateR, 0, Math.PI * 2);
       ctx.fillStyle = plateGrad;
       ctx.fill();
-
-      // Title
-      const titleSize = Math.max(15, Math.floor(dialRadius * 0.125));
-      ctx.font = `700 ${titleSize}px "Cinzel", Georgia, serif`;
-      ctx.fillStyle = CONFIG.palette.brassLight;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("CHRONO GEAR", 0, -dialRadius * 0.05);
-
-      // Subtitle
-      const subSize = Math.max(10, Math.floor(dialRadius * 0.068));
-      ctx.font = `italic 500 ${subSize}px "Cormorant Garamond", Georgia, serif`;
-      ctx.fillStyle = CONFIG.palette.ivorySoft;
-      ctx.fillText("The Pendulum Puzzle", 0, dialRadius * 0.075);
-
-      // Small center pivot jewel
-      ctx.beginPath();
-      ctx.arc(0, -dialRadius * 0.17, Math.max(3, dialRadius * 0.018), 0, Math.PI * 2);
-      ctx.fillStyle = CONFIG.palette.copper;
-      ctx.fill();
-      ctx.strokeStyle = CONFIG.palette.brassLight;
-      ctx.lineWidth = 1;
-      ctx.stroke();
 
       ctx.restore();
     },
@@ -420,11 +829,41 @@
   };
 
   /* ------------------------------------------------------------------------
+   * Main Menu UI Hooks (No Gameplay Mechanics Yet)
+   * --------------------------------------------------------------------- */
+  const MenuUI = {
+    init() {
+      const startBtn = document.getElementById("startGameBtn");
+      const levelBtn = document.getElementById("levelSelectBtn");
+      const statusEl = document.getElementById("menuStatus");
+
+      if (!statusEl) return;
+
+      const setStatus = (message) => {
+        statusEl.textContent = message;
+      };
+
+      if (startBtn) {
+        startBtn.addEventListener("click", () => {
+          setStatus("Start Game selected — gameplay mechanics not yet implemented.");
+        });
+      }
+
+      if (levelBtn) {
+        levelBtn.addEventListener("click", () => {
+          setStatus("Level Selection selected — levels will be added soon.");
+        });
+      }
+    },
+  };
+
+  /* ------------------------------------------------------------------------
    * App Entrypoint
    * --------------------------------------------------------------------- */
   const App = {
     init() {
       CanvasManager.init(CONFIG.canvasId);
+      MenuUI.init();
       Loop.start();
     },
   };
