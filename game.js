@@ -62,6 +62,491 @@
     hoveredNodeIndex: -1,
     draggingNodeIndex: -1,
     keysHeld: { left: false, right: false },
+    // Platform cadence state (driven by pendulum node positions)
+    platforms: [
+      {
+        id: "A",
+        color: "#5eead4",
+        rim: "#99f6e4",
+        pattern: "SINE",
+        minFreq: 0.28,
+        maxFreq: 1.05,
+        freq: 0.5,
+        phase: 0,
+        offset: 0,
+        direction: 1,
+      },
+      {
+        id: "B",
+        color: "#fbbf24",
+        rim: "#fde68a",
+        pattern: "SWING",
+        minFreq: 0.2,
+        maxFreq: 0.85,
+        freq: 0.65,
+        phase: 0,
+        offset: 0,
+        direction: -1,
+      },
+    ],
+    // Player state for moving-platform collision & riding
+    player: {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 13,
+      grounded: false,
+      onPlatformIndex: -1,
+      squash: 0,
+      landingFlash: 0,
+      initialized: false,
+    },
+    playerKeys: { left: false, right: false, jump: false },
+    // Level 1 game state
+    mode: "menu", // "menu" | "level1" | "complete"
+    cadenceSynced: false,
+    syncTolerance: 0.12,
+  };
+
+  /* ------------------------------------------------------------------------
+   * Platform Cadence System (Synchronized with Pendulum Nodes)
+   * --------------------------------------------------------------------- */
+  const PlatformSystem = {
+    getRects(state) {
+      const { centerX, centerY, dialRadius } = state;
+      const railHalfHeight = dialRadius * 0.44;
+      const railOffsetX = dialRadius * 1.24;
+      const platformW = Math.max(46, dialRadius * 0.28);
+      const platformH = Math.max(14, dialRadius * 0.082);
+      const maxOffsetX = state.width * 0.5 - platformW * 0.72;
+      const offsetX = Math.min(railOffsetX, Math.max(dialRadius * 0.72, maxOffsetX));
+
+      return state.platforms.map((platform, index) => {
+        const side = index === 0 ? -1 : 1;
+        const rx = centerX + side * offsetX;
+        const ry = centerY;
+        const py = ry - platform.offset * (railHalfHeight - platformH * 0.9);
+        const prevOffset = platform.prevOffset !== undefined ? platform.prevOffset : platform.offset;
+        const prevPy = ry - prevOffset * (railHalfHeight - platformH * 0.9);
+
+        return {
+          index,
+          id: platform.id,
+          color: platform.color,
+          rim: platform.rim,
+          pattern: platform.pattern,
+          freq: platform.freq,
+          direction: platform.direction,
+          rx,
+          ry,
+          railHalfHeight,
+          x: rx - platformW * 0.5,
+          y: py - platformH * 0.5,
+          width: platformW,
+          height: platformH,
+          centerY: py,
+          prevTop: prevPy - platformH * 0.5,
+          side,
+        };
+      });
+    },
+
+    update(delta) {
+      State.platforms.forEach((platform, index) => {
+        const node = State.nodes[index];
+        // Map node position [0..1] to platform cadence frequency [minFreq..maxFreq]
+        const targetFreq =
+          platform.minFreq + (platform.maxFreq - platform.minFreq) * node.pos;
+        platform.freq += (targetFreq - platform.freq) * (1 - Math.exp(-8 * delta));
+
+        platform.prevOffset = platform.offset;
+        platform.phase += delta * platform.freq * Math.PI * 2;
+
+        if (platform.pattern === "SINE") {
+          // Smooth harmonic oscillation
+          platform.offset = Math.sin(platform.phase);
+        } else {
+          // Distinct eased triangle wave (mechanical swing timing)
+          const norm = ((platform.phase / (Math.PI * 2)) % 1 + 1) % 1;
+          const tri = norm < 0.5 ? norm * 4 - 1 : 3 - norm * 4;
+          platform.offset = Math.tanh(tri * 1.45) / Math.tanh(1.45);
+        }
+
+        if (Math.abs(platform.offset - platform.prevOffset) > 0.0001) {
+          platform.direction = platform.offset > platform.prevOffset ? 1 : -1;
+        }
+      });
+    },
+
+    render(ctx, state) {
+      const rects = this.getRects(state);
+
+      rects.forEach((rect) => {
+        const {
+          rx,
+          ry,
+          railHalfHeight,
+          width: platformW,
+          height: platformH,
+          centerY: py,
+          side,
+        } = rect;
+        const bpm = Math.round(rect.freq * 60);
+
+        ctx.save();
+
+        // Recessed guide rail
+        ctx.strokeStyle = "rgba(18, 12, 7, 0.88)";
+        ctx.lineWidth = 8;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(rx, ry - railHalfHeight);
+        ctx.lineTo(rx, ry + railHalfHeight);
+        ctx.stroke();
+
+        ctx.strokeStyle = `${rect.color}66`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry - railHalfHeight);
+        ctx.lineTo(rx, ry + railHalfHeight);
+        ctx.stroke();
+
+        // Rail tick marks
+        ctx.strokeStyle = "rgba(244, 220, 158, 0.28)";
+        ctx.lineWidth = 1;
+        for (let t = -4; t <= 4; t++) {
+          const ty = ry + (t / 4) * (railHalfHeight - platformH * 0.9);
+          const len = t === 0 ? 11 : 6;
+          ctx.beginPath();
+          ctx.moveTo(rx - len, ty);
+          ctx.lineTo(rx + len, ty);
+          ctx.stroke();
+        }
+
+        // Top & bottom brass end-stops
+        [ry - railHalfHeight, ry + railHalfHeight].forEach((ey) => {
+          ctx.beginPath();
+          ctx.arc(rx, ey, 5, 0, Math.PI * 2);
+          ctx.fillStyle = CONFIG.palette.brassMid;
+          ctx.fill();
+          ctx.strokeStyle = CONFIG.palette.brassLight;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        });
+
+        // Subtle phase connector line from platform to midpoint
+        ctx.save();
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = `${rect.color}44`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(rx, py);
+        ctx.lineTo(rx - side * (platformW * 0.65), py);
+        ctx.stroke();
+        ctx.restore();
+
+        // Moving platform shadow
+        ctx.save();
+        ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 5;
+
+        // Platform brass & enamel body
+        const pGrad = ctx.createLinearGradient(
+          rx - platformW * 0.5,
+          py - platformH * 0.5,
+          rx - platformW * 0.5,
+          py + platformH * 0.5
+        );
+        pGrad.addColorStop(0, "#fff2cf");
+        pGrad.addColorStop(0.28, CONFIG.palette.brassLight);
+        pGrad.addColorStop(0.75, CONFIG.palette.brassMid);
+        pGrad.addColorStop(1, CONFIG.palette.brassShadow);
+
+        ctx.beginPath();
+        ctx.roundRect(rect.x, rect.y, platformW, platformH, 5);
+        ctx.fillStyle = pGrad;
+        ctx.fill();
+
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = rect.rim;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+
+        // Glowing accent strip inside platform
+        ctx.fillStyle = rect.color;
+        ctx.beginPath();
+        ctx.roundRect(rx - platformW * 0.34, py - 2, platformW * 0.68, 4, 2);
+        ctx.fill();
+
+        // Directional movement indicator arrow (up or down)
+        const arrowY = py - rect.direction * (platformH * 0.5 + 8);
+        ctx.fillStyle = rect.rim;
+        ctx.beginPath();
+        if (rect.direction > 0) {
+          ctx.moveTo(rx, arrowY - 5);
+          ctx.lineTo(rx - 5, arrowY + 2);
+          ctx.lineTo(rx + 5, arrowY + 2);
+        } else {
+          ctx.moveTo(rx, arrowY + 5);
+          ctx.lineTo(rx - 5, arrowY - 2);
+          ctx.lineTo(rx + 5, arrowY - 2);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Compact cadence readout badge below the rail
+        const badgeY = ry + railHalfHeight + 24;
+        const badgeW = Math.max(76, platformW * 1.38);
+        const badgeH = 34;
+
+        ctx.fillStyle = "rgba(14, 10, 7, 0.84)";
+        ctx.strokeStyle = `${rect.color}88`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(rx - badgeW * 0.5, badgeY - badgeH * 0.5, badgeW, badgeH, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = '600 10px "Cinzel", Georgia, serif';
+        ctx.fillStyle = rect.rim;
+        ctx.fillText(`PLAT ${rect.id} · ${rect.pattern}`, rx, badgeY - 6);
+
+        ctx.font = '600 11px "Cinzel", Georgia, serif';
+        ctx.fillStyle = "#f3e6c9";
+        ctx.fillText(`${rect.freq.toFixed(2)} Hz · ${bpm} BPM`, rx, badgeY + 8);
+
+        ctx.restore();
+      });
+    },
+  };
+
+  /* ------------------------------------------------------------------------
+   * Player & Moving Platform Collision System
+   * --------------------------------------------------------------------- */
+  const PlayerSystem = {
+    gravity: 980,
+    moveSpeed: 210,
+    jumpVelocity: -430,
+
+    init() {
+      window.addEventListener("keydown", (e) => this.onKeyDown(e));
+      window.addEventListener("keyup", (e) => this.onKeyUp(e));
+    },
+
+    onKeyDown(e) {
+      const key = e.key.toLowerCase();
+      if (key === "j") State.playerKeys.left = true;
+      if (key === "l") State.playerKeys.right = true;
+      if (key === "w" || e.key === "ArrowUp" || e.code === "Space") {
+        State.playerKeys.jump = true;
+      }
+    },
+
+    onKeyUp(e) {
+      const key = e.key.toLowerCase();
+      if (key === "j") State.playerKeys.left = false;
+      if (key === "l") State.playerKeys.right = false;
+      if (key === "w" || e.key === "ArrowUp" || e.code === "Space") {
+        State.playerKeys.jump = false;
+      }
+    },
+
+    spawnOnPlatform(rect) {
+      const p = State.player;
+      p.x = rect.rx;
+      p.y = rect.y - p.radius;
+      p.vx = 0;
+      p.vy = 0;
+      p.grounded = true;
+      p.onPlatformIndex = rect.index;
+      p.initialized = true;
+    },
+
+    update(delta) {
+      const p = State.player;
+      const rects = PlatformSystem.getRects(State);
+      if (rects.length === 0) return;
+
+      if (!p.initialized) {
+        this.spawnOnPlatform(rects[0]);
+        return;
+      }
+
+      // Decay landing feedback effects
+      p.squash = Math.max(0, p.squash - delta * 4.8);
+      p.landingFlash = Math.max(0, p.landingFlash - delta * 3.2);
+
+      // Horizontal input (J / L keeps A / D & Arrows dedicated to pendulum nodes)
+      const moveDir = (State.playerKeys.right ? 1 : 0) - (State.playerKeys.left ? 1 : 0);
+      const targetVx = moveDir * this.moveSpeed;
+      p.vx += (targetVx - p.vx) * (1 - Math.exp(-14 * delta));
+
+      // Handle jump from grounded state
+      if (State.playerKeys.jump && p.grounded) {
+        p.vy = this.jumpVelocity;
+        p.grounded = false;
+        p.onPlatformIndex = -1;
+        p.squash = 0.25;
+      }
+
+      const prevX = p.x;
+      const prevBottom = p.y + p.radius;
+
+      // Apply horizontal velocity
+      p.x += p.vx * delta;
+
+      // Clamp player within viewport bounds
+      p.x = Math.max(p.radius, Math.min(State.width - p.radius, p.x));
+
+      if (p.grounded && p.onPlatformIndex !== -1) {
+        const plat = rects[p.onPlatformIndex];
+        const edgeTolerance = p.radius * 0.55;
+        const stillOver =
+          p.x + edgeTolerance >= plat.x && p.x - edgeTolerance <= plat.x + plat.width;
+
+        if (stillOver) {
+          // Accurately ride the moving platform vertically
+          p.y = plat.y - p.radius;
+          p.vy = 0;
+        } else {
+          // Walked off platform edge
+          p.grounded = false;
+          p.onPlatformIndex = -1;
+        }
+      }
+
+      if (!p.grounded) {
+        // Apply gravity
+        p.vy += this.gravity * delta;
+        p.y += p.vy * delta;
+
+        const currBottom = p.y + p.radius;
+
+        // Check swept landing & side edge collisions against all moving platforms
+        for (let i = 0; i < rects.length; i++) {
+          const plat = rects[i];
+          const edgeTolerance = p.radius * 0.5;
+          const withinX =
+            p.x + edgeTolerance >= plat.x && p.x - edgeTolerance <= plat.x + plat.width;
+
+          // Swept top-surface landing check (prevents tunneling through moving platforms)
+          if (
+            p.vy >= 0 &&
+            withinX &&
+            prevBottom <= plat.prevTop + 10 &&
+            currBottom >= plat.y
+          ) {
+            const impactSpeed = Math.min(1, Math.abs(p.vy) / 500);
+            p.y = plat.y - p.radius;
+            p.vy = 0;
+            p.grounded = true;
+            p.onPlatformIndex = i;
+            p.squash = 0.22 + impactSpeed * 0.26;
+            p.landingFlash = 1;
+            break;
+          }
+
+          // Side-edge collision check (when overlapping vertically with platform body)
+          const overlapsY = p.y + p.radius * 0.65 > plat.y && p.y - p.radius * 0.65 < plat.y + plat.height;
+          if (overlapsY) {
+            if (prevX + p.radius <= plat.x && p.x + p.radius > plat.x) {
+              p.x = plat.x - p.radius;
+              p.vx = 0;
+            } else if (prevX - p.radius >= plat.x + plat.width && p.x - p.radius < plat.x + plat.width) {
+              p.x = plat.x + plat.width + p.radius;
+              p.vx = 0;
+            }
+          }
+        }
+      }
+
+      // Safety respawn if player falls below the bottom of the screen
+      if (p.y - p.radius > State.height + 60) {
+        this.spawnOnPlatform(rects[0]);
+      }
+
+      // Check Level 1 cadence sync & exit door trigger
+      if (State.mode === "level1") {
+        const diff = Math.abs(State.platforms[0].freq - State.platforms[1].freq);
+        State.cadenceSynced = diff <= State.syncTolerance;
+        Level1System.updateHUD();
+
+        const exit = Level1System.getExitDoor(State);
+        const dx = p.x - exit.x;
+        const dy = p.y - (exit.y - exit.height * 0.45);
+        if (State.cadenceSynced && Math.hypot(dx, dy) < exit.width * 0.7) {
+          Level1System.complete();
+        }
+      }
+    },
+
+    render(ctx, state) {
+      const p = state.player;
+      if (!p.initialized) return;
+
+      const scaleX = 1 + p.squash * 0.36;
+      const scaleY = 1 - p.squash * 0.28;
+
+      ctx.save();
+      ctx.translate(p.x, p.y + p.radius * (1 - scaleY));
+
+      // Landing ring flash feedback
+      if (p.landingFlash > 0.01) {
+        const ringR = p.radius * (1.2 + (1 - p.landingFlash) * 1.4);
+        ctx.save();
+        ctx.globalAlpha = p.landingFlash * 0.7;
+        ctx.strokeStyle = "#fff0c4";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, p.radius * 0.75, ringR, ringR * 0.32, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.scale(scaleX, scaleY);
+
+      // Soft drop shadow
+      ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 4;
+
+      // Brass & ivory clockwork player body
+      const grad = ctx.createRadialGradient(
+        -p.radius * 0.3,
+        -p.radius * 0.3,
+        p.radius * 0.12,
+        0,
+        0,
+        p.radius
+      );
+      grad.addColorStop(0, "#fffdf5");
+      grad.addColorStop(0.45, CONFIG.palette.brassLight);
+      grad.addColorStop(0.85, CONFIG.palette.brassMid);
+      grad.addColorStop(1, CONFIG.palette.brassShadow);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = p.grounded ? "#fff3cf" : "#99f6e4";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Inner luminous core
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius * 0.42, 0, Math.PI * 2);
+      ctx.fillStyle = p.grounded ? "#fbbf24" : "#5eead4";
+      ctx.fill();
+
+      ctx.restore();
+    },
   };
 
   /* ------------------------------------------------------------------------
@@ -173,6 +658,11 @@
       this.drawPendulumSilhouette(ctx, state);
       this.drawPocketwatchDial(ctx, state);
       this.drawMechanicalDetails(ctx, state);
+      if (state.mode !== "menu") {
+        Level1System.render(ctx, state);
+      }
+      PlatformSystem.render(ctx, state);
+      PlayerSystem.render(ctx, state);
       this.drawGlassSheen(ctx, state);
       this.drawCenterEmblem(ctx, state);
     },
@@ -1035,6 +1525,8 @@
         State.elapsed += delta;
 
         NodeController.update(delta);
+        PlatformSystem.update(delta);
+        PlayerSystem.update(delta);
         ThemeRenderer.render(CanvasManager.ctx, State);
         State.rafId = window.requestAnimationFrame(tick);
       };
@@ -1044,30 +1536,182 @@
   };
 
   /* ------------------------------------------------------------------------
-   * Main Menu UI Hooks (No Gameplay Mechanics Yet)
+   * Level 1: First Tick (Introductory Cadence Matching Stage)
+   * --------------------------------------------------------------------- */
+  const Level1System = {
+    getStartPedestal(state) {
+      const rects = PlatformSystem.getRects(state);
+      const platA = rects[0];
+      return {
+        x: Math.max(24, platA.x - platA.width * 0.95),
+        y: platA.ry + platA.railHalfHeight * 0.15,
+        width: 56,
+        height: 16,
+      };
+    },
+
+    getExitDoor(state) {
+      const rects = PlatformSystem.getRects(state);
+      const platB = rects[1];
+      return {
+        x: Math.min(state.width - 42, platB.x + platB.width + 44),
+        y: platB.ry + platB.railHalfHeight * 0.15,
+        width: 46,
+        height: 70,
+      };
+    },
+
+    start() {
+      State.mode = "level1";
+      State.cadenceSynced = false;
+
+      // Reset nodes to a gentle, beginner-friendly starting mismatch
+      State.nodes[0].pos = 0.22;
+      State.nodes[0].targetPos = 0.22;
+      State.nodes[1].pos = 0.78;
+      State.nodes[1].targetPos = 0.78;
+      State.selectedNodeIndex = 0;
+
+      const rects = PlatformSystem.getRects(State);
+      if (rects.length > 0) {
+        PlayerSystem.spawnOnPlatform(rects[0]);
+      }
+
+      document.getElementById("menuOverlay")?.classList.add("hidden");
+      document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
+      document.getElementById("levelHud")?.classList.remove("hidden");
+      this.updateHUD();
+    },
+
+    returnToMenu() {
+      State.mode = "menu";
+      document.getElementById("levelHud")?.classList.add("hidden");
+      document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
+      document.getElementById("menuOverlay")?.classList.remove("hidden");
+    },
+
+    complete() {
+      State.mode = "complete";
+      document.getElementById("levelCompleteOverlay")?.classList.remove("hidden");
+    },
+
+    updateHUD() {
+      const badge = document.getElementById("syncBadge");
+      if (!badge) return;
+      if (State.cadenceSynced) {
+        badge.textContent = "Cadence Matched · Door Open";
+        badge.classList.add("synced");
+      } else {
+        const diff = Math.abs(State.platforms[0].freq - State.platforms[1].freq).toFixed(2);
+        badge.textContent = `Diff: ${diff} Hz`;
+        badge.classList.remove("synced");
+      }
+    },
+
+    render(ctx, state) {
+      const start = this.getStartPedestal(state);
+      const exit = this.getExitDoor(state);
+      const unlocked = state.cadenceSynced;
+
+      ctx.save();
+
+      // Starting pedestal on the left
+      ctx.fillStyle = "rgba(42, 28, 14, 0.9)";
+      ctx.strokeStyle = CONFIG.palette.brassMid;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(start.x, start.y, start.width, start.height, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '600 9px "Cinzel", Georgia, serif';
+      ctx.fillStyle = "#f3e6c9";
+      ctx.textAlign = "center";
+      ctx.fillText("START", start.x + start.width * 0.5, start.y + start.height + 14);
+
+      // Ornate arched brass Exit Door on the right
+      const doorX = exit.x - exit.width * 0.5;
+      const doorY = exit.y - exit.height;
+
+      // Soft glow when unlocked
+      if (unlocked) {
+        ctx.save();
+        ctx.shadowColor = "rgba(94, 234, 212, 0.7)";
+        ctx.shadowBlur = 22;
+        ctx.fillStyle = "rgba(94, 234, 212, 0.22)";
+        ctx.beginPath();
+        ctx.roundRect(doorX - 6, doorY - 6, exit.width + 12, exit.height + 6, [24, 24, 4, 4]);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Door frame
+      ctx.fillStyle = unlocked ? "#134e4a" : "#1c130b";
+      ctx.strokeStyle = unlocked ? "#5eead4" : CONFIG.palette.brassMid;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(doorX, doorY, exit.width, exit.height, [exit.width * 0.5, exit.width * 0.5, 4, 4]);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner lock / portal emblem
+      ctx.beginPath();
+      ctx.arc(exit.x, doorY + exit.height * 0.52, 8, 0, Math.PI * 2);
+      ctx.fillStyle = unlocked ? "#99f6e4" : CONFIG.palette.brassDeep;
+      ctx.fill();
+      ctx.strokeStyle = unlocked ? "#fff" : CONFIG.palette.brassLight;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.font = '600 9px "Cinzel", Georgia, serif';
+      ctx.fillStyle = unlocked ? "#99f6e4" : CONFIG.palette.brassLight;
+      ctx.fillText(unlocked ? "OPEN" : "EXIT", exit.x, exit.y + 16);
+
+      ctx.restore();
+    },
+  };
+
+  /* ------------------------------------------------------------------------
+   * Main Menu UI Hooks
    * --------------------------------------------------------------------- */
   const MenuUI = {
     init() {
       const startBtn = document.getElementById("startGameBtn");
       const levelBtn = document.getElementById("levelSelectBtn");
+      const resetBtn = document.getElementById("resetLevelBtn");
+      const backBtn = document.getElementById("backToMenuBtn");
+      const replayBtn = document.getElementById("replayLevelBtn");
+      const completeMenuBtn = document.getElementById("completeMenuBtn");
       const statusEl = document.getElementById("menuStatus");
 
-      if (!statusEl) return;
-
       const setStatus = (message) => {
-        statusEl.textContent = message;
+        if (statusEl) statusEl.textContent = message;
       };
 
       if (startBtn) {
-        startBtn.addEventListener("click", () => {
-          setStatus("Start Game selected — gameplay mechanics not yet implemented.");
-        });
+        startBtn.addEventListener("click", () => Level1System.start());
       }
 
       if (levelBtn) {
         levelBtn.addEventListener("click", () => {
-          setStatus("Level Selection selected — levels will be added soon.");
+          setStatus("Level 1 is ready — click Start Game to begin.");
         });
+      }
+
+      if (resetBtn) {
+        resetBtn.addEventListener("click", () => Level1System.start());
+      }
+
+      if (backBtn) {
+        backBtn.addEventListener("click", () => Level1System.returnToMenu());
+      }
+
+      if (replayBtn) {
+        replayBtn.addEventListener("click", () => Level1System.start());
+      }
+
+      if (completeMenuBtn) {
+        completeMenuBtn.addEventListener("click", () => Level1System.returnToMenu());
       }
     },
   };
@@ -1079,6 +1723,7 @@
     init() {
       CanvasManager.init(CONFIG.canvasId);
       NodeController.init(CanvasManager.canvas);
+      PlayerSystem.init();
       MenuUI.init();
       Loop.start();
     },
