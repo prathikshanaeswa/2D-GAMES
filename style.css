@@ -351,7 +351,7 @@ body {
   background: rgba(48, 36, 24, 0.94);
 }
 
-/* Level 1 Complete Overlay */
+/* Level 1 Complete / Game Over Overlays */
 .complete-overlay {
   position: fixed;
   inset: 0;
@@ -360,8 +360,9 @@ body {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(9, 6, 4, 0.68);
-  backdrop-filter: blur(4px);
+  background: rgba(9, 6, 4, 0.72);
+  backdrop-filter: blur(5px);
+  animation: overlayFadeIn 0.28s ease-out both;
 }
 
 .complete-card {
@@ -372,6 +373,40 @@ body {
   border: 1px solid rgba(240, 214, 150, 0.62);
   background: linear-gradient(180deg, rgba(32, 23, 15, 0.96), rgba(16, 12, 8, 0.98));
   box-shadow: 0 22px 52px rgba(0, 0, 0, 0.78);
+  animation: cardPopIn 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.gameover-card {
+  border-color: rgba(217, 119, 87, 0.68);
+  background: linear-gradient(180deg, rgba(38, 18, 14, 0.96), rgba(18, 9, 7, 0.98));
+}
+
+.gameover-kicker {
+  color: #f59e7a;
+}
+
+.gameover-title {
+  color: #f6c4a8;
+}
+
+@keyframes overlayFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cardPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .complete-kicker {

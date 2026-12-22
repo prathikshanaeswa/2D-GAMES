@@ -392,6 +392,7 @@
         p.grounded = false;
         p.onPlatformIndex = -1;
         p.squash = 0.25;
+        SoundFX.play("jump");
       }
 
       const prevX = p.x;
@@ -465,15 +466,25 @@
         }
       }
 
-      // Safety respawn if player falls below the bottom of the screen
-      if (p.y - p.radius > State.height + 60) {
+      // Danger zone lose condition in Level 1; safety respawn outside Level 1
+      const dangerY = Level1System.getDangerZoneY(State);
+      if (State.mode === "level1") {
+        if (p.y + p.radius >= dangerY) {
+          Level1System.gameOver();
+          return;
+        }
+      } else if (p.y - p.radius > State.height + 60) {
         this.spawnOnPlatform(rects[0]);
       }
 
       // Check Level 1 cadence sync & exit door trigger
       if (State.mode === "level1") {
+        const wasSynced = State.cadenceSynced;
         const diff = Math.abs(State.platforms[0].freq - State.platforms[1].freq);
         State.cadenceSynced = diff <= State.syncTolerance;
+        if (State.cadenceSynced && !wasSynced) {
+          SoundFX.play("unlock");
+        }
         Level1System.updateHUD();
 
         const exit = Level1System.getExitDoor(State);
@@ -1522,11 +1533,13 @@
         const rawDelta = (now - State.lastTimestamp) / 1000;
         const delta = Math.min(Math.max(rawDelta, 0), CONFIG.maxDeltaSeconds);
         State.lastTimestamp = now;
-        State.elapsed += delta;
-
-        NodeController.update(delta);
-        PlatformSystem.update(delta);
-        PlayerSystem.update(delta);
+        const isPaused = State.mode === "complete" || State.mode === "gameover";
+        if (!isPaused) {
+          State.elapsed += delta;
+          NodeController.update(delta);
+          PlatformSystem.update(delta);
+          PlayerSystem.update(delta);
+        }
         ThemeRenderer.render(CanvasManager.ctx, State);
         State.rafId = window.requestAnimationFrame(tick);
       };
@@ -1536,9 +1549,72 @@
   };
 
   /* ------------------------------------------------------------------------
+   * Procedural Sound Feedback (Web Audio API, zero external assets)
+   * --------------------------------------------------------------------- */
+  const SoundFX = {
+    ctx: null,
+
+    ensureContext() {
+      try {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === "suspended") {
+          this.ctx.resume();
+        }
+      } catch (_err) {
+        this.ctx = null;
+      }
+      return this.ctx;
+    },
+
+    tone(freq, duration, type = "sine", volume = 0.08, delay = 0) {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      try {
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      } catch (_err) {
+        // Ignore audio errors gracefully
+      }
+    },
+
+    play(name) {
+      if (name === "jump") {
+        this.tone(320, 0.11, "triangle", 0.05);
+      } else if (name === "unlock") {
+        this.tone(523.25, 0.22, "sine", 0.07, 0);
+        this.tone(659.25, 0.28, "sine", 0.07, 0.09);
+      } else if (name === "win") {
+        this.tone(523.25, 0.22, "sine", 0.08, 0);
+        this.tone(659.25, 0.22, "sine", 0.08, 0.1);
+        this.tone(783.99, 0.35, "sine", 0.09, 0.2);
+      } else if (name === "lose") {
+        this.tone(240, 0.24, "sawtooth", 0.05, 0);
+        this.tone(175, 0.36, "sawtooth", 0.05, 0.14);
+      }
+    },
+  };
+
+  /* ------------------------------------------------------------------------
    * Level 1: First Tick (Introductory Cadence Matching Stage)
    * --------------------------------------------------------------------- */
   const Level1System = {
+    getDangerZoneY(state) {
+      return state.height - 26;
+    },
+
     getStartPedestal(state) {
       const rects = PlatformSystem.getRects(state);
       const platA = rects[0];
@@ -1579,6 +1655,7 @@
 
       document.getElementById("menuOverlay")?.classList.add("hidden");
       document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
+      document.getElementById("gameOverOverlay")?.classList.add("hidden");
       document.getElementById("levelHud")?.classList.remove("hidden");
       this.updateHUD();
     },
@@ -1587,12 +1664,20 @@
       State.mode = "menu";
       document.getElementById("levelHud")?.classList.add("hidden");
       document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
+      document.getElementById("gameOverOverlay")?.classList.add("hidden");
       document.getElementById("menuOverlay")?.classList.remove("hidden");
     },
 
     complete() {
       State.mode = "complete";
+      SoundFX.play("win");
       document.getElementById("levelCompleteOverlay")?.classList.remove("hidden");
+    },
+
+    gameOver() {
+      State.mode = "gameover";
+      SoundFX.play("lose");
+      document.getElementById("gameOverOverlay")?.classList.remove("hidden");
     },
 
     updateHUD() {
@@ -1667,6 +1752,25 @@
       ctx.fillStyle = unlocked ? "#99f6e4" : CONFIG.palette.brassLight;
       ctx.fillText(unlocked ? "OPEN" : "EXIT", exit.x, exit.y + 16);
 
+      // Danger zone ember strip along the bottom edge
+      const dangerY = this.getDangerZoneY(state);
+      const dangerGrad = ctx.createLinearGradient(0, dangerY, 0, state.height);
+      dangerGrad.addColorStop(0, "rgba(217, 78, 52, 0.55)");
+      dangerGrad.addColorStop(1, "rgba(92, 22, 14, 0.92)");
+      ctx.fillStyle = dangerGrad;
+      ctx.fillRect(0, dangerY, state.width, state.height - dangerY);
+
+      ctx.strokeStyle = "rgba(255, 160, 120, 0.72)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, dangerY);
+      ctx.lineTo(state.width, dangerY);
+      ctx.stroke();
+
+      ctx.font = '600 9px "Cinzel", Georgia, serif';
+      ctx.fillStyle = "rgba(255, 220, 196, 0.85)";
+      ctx.fillText("DANGER ZONE", state.width * 0.5, dangerY + 15);
+
       ctx.restore();
     },
   };
@@ -1682,6 +1786,8 @@
       const backBtn = document.getElementById("backToMenuBtn");
       const replayBtn = document.getElementById("replayLevelBtn");
       const completeMenuBtn = document.getElementById("completeMenuBtn");
+      const retryBtn = document.getElementById("retryLevelBtn");
+      const gameOverMenuBtn = document.getElementById("gameOverMenuBtn");
       const statusEl = document.getElementById("menuStatus");
 
       const setStatus = (message) => {
@@ -1712,6 +1818,14 @@
 
       if (completeMenuBtn) {
         completeMenuBtn.addEventListener("click", () => Level1System.returnToMenu());
+      }
+
+      if (retryBtn) {
+        retryBtn.addEventListener("click", () => Level1System.start());
+      }
+
+      if (gameOverMenuBtn) {
+        gameOverMenuBtn.addEventListener("click", () => Level1System.returnToMenu());
       }
     },
   };
