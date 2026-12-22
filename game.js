@@ -49,6 +49,188 @@
     elapsed: 0,
     lastTimestamp: 0,
     rafId: null,
+    // Interactive pendulum nodes
+    nodes: [
+      { id: "A", pos: 0.3, targetPos: 0.3, color: "#5eead4", rim: "#99f6e4", glow: "rgba(94, 234, 212, 0.42)" },
+      { id: "B", pos: 0.72, targetPos: 0.72, color: "#fbbf24", rim: "#fde68a", glow: "rgba(251, 191, 36, 0.42)" },
+    ],
+    nodeMinGap: 0.16,
+    selectedNodeIndex: 0,
+    hoveredNodeIndex: -1,
+    draggingNodeIndex: -1,
+    keysHeld: { left: false, right: false },
+  };
+
+  /* ------------------------------------------------------------------------
+   * Pendulum Geometry Helper (Shared by Rendering & Input)
+   * --------------------------------------------------------------------- */
+  const PendulumGeometry = {
+    getMetrics(state) {
+      const { centerX, centerY, dialRadius, elapsed } = state;
+      const pivotX = centerX;
+      const pivotY = centerY - dialRadius * 0.62;
+      const rodLength = dialRadius * 1.24;
+      const swingAngle = Math.sin(elapsed * 1.15) * 0.22;
+      const bobRadius = Math.max(15, dialRadius * 0.115);
+      const rodWidth = Math.max(6, dialRadius * 0.036);
+      const mountR = Math.max(8, dialRadius * 0.052);
+      const slotTop = rodLength * 0.14;
+      const slotBottom = rodLength * 0.82;
+      const nodeRadius = Math.max(9, dialRadius * 0.056);
+
+      return {
+        pivotX,
+        pivotY,
+        rodLength,
+        swingAngle,
+        bobRadius,
+        rodWidth,
+        mountR,
+        slotTop,
+        slotBottom,
+        nodeRadius,
+      };
+    },
+
+    nodeToWorld(metrics, pos) {
+      const localY = metrics.slotTop + (metrics.slotBottom - metrics.slotTop) * pos;
+      return {
+        x: metrics.pivotX - Math.sin(metrics.swingAngle) * localY,
+        y: metrics.pivotY + Math.cos(metrics.swingAngle) * localY,
+      };
+    },
+
+    worldToTrackPos(metrics, wx, wy) {
+      const dx = wx - metrics.pivotX;
+      const dy = wy - metrics.pivotY;
+      const localY = -dx * Math.sin(metrics.swingAngle) + dy * Math.cos(metrics.swingAngle);
+      const span = Math.max(1, metrics.slotBottom - metrics.slotTop);
+      return (localY - metrics.slotTop) / span;
+    },
+  };
+
+  /* ------------------------------------------------------------------------
+   * Interactive Pendulum Node Controller
+   * --------------------------------------------------------------------- */
+  const NodeController = {
+    canvas: null,
+
+    init(canvas) {
+      this.canvas = canvas;
+
+      canvas.addEventListener("pointerdown", (e) => this.onPointerDown(e));
+      window.addEventListener("pointermove", (e) => this.onPointerMove(e));
+      window.addEventListener("pointerup", () => this.onPointerUp());
+      window.addEventListener("keydown", (e) => this.onKeyDown(e));
+      window.addEventListener("keyup", (e) => this.onKeyUp(e));
+    },
+
+    getPointerPos(e) {
+      const rect = this.canvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    },
+
+    hitTestNode(wx, wy) {
+      const metrics = PendulumGeometry.getMetrics(State);
+      const hitRadius = metrics.nodeRadius * 1.65;
+      for (let i = State.nodes.length - 1; i >= 0; i--) {
+        const pos = PendulumGeometry.nodeToWorld(metrics, State.nodes[i].pos);
+        if (Math.hypot(wx - pos.x, wy - pos.y) <= hitRadius) {
+          return i;
+        }
+      }
+      return -1;
+    },
+
+    clampNodePos(index, rawPos) {
+      const gap = State.nodeMinGap;
+      let min = 0;
+      let max = 1;
+      if (index === 0) {
+        max = Math.max(0, State.nodes[1].targetPos - gap);
+      } else {
+        min = Math.min(1, State.nodes[0].targetPos + gap);
+      }
+      return Math.max(min, Math.min(max, rawPos));
+    },
+
+    onPointerDown(e) {
+      const { x, y } = this.getPointerPos(e);
+      const hit = this.hitTestNode(x, y);
+      if (hit !== -1) {
+        State.selectedNodeIndex = hit;
+        State.draggingNodeIndex = hit;
+        this.canvas.style.cursor = "grabbing";
+        e.preventDefault();
+      }
+    },
+
+    onPointerMove(e) {
+      const { x, y } = this.getPointerPos(e);
+      if (State.draggingNodeIndex !== -1) {
+        const metrics = PendulumGeometry.getMetrics(State);
+        const rawPos = PendulumGeometry.worldToTrackPos(metrics, x, y);
+        State.nodes[State.draggingNodeIndex].targetPos = this.clampNodePos(
+          State.draggingNodeIndex,
+          rawPos
+        );
+        this.canvas.style.cursor = "grabbing";
+      } else {
+        const hit = this.hitTestNode(x, y);
+        State.hoveredNodeIndex = hit;
+        this.canvas.style.cursor = hit !== -1 ? "grab" : "default";
+      }
+    },
+
+    onPointerUp() {
+      if (State.draggingNodeIndex !== -1) {
+        State.draggingNodeIndex = -1;
+        this.canvas.style.cursor = State.hoveredNodeIndex !== -1 ? "grab" : "default";
+      }
+    },
+
+    onKeyDown(e) {
+      const key = e.key.toLowerCase();
+      if (key === "1") State.selectedNodeIndex = 0;
+      if (key === "2") State.selectedNodeIndex = 1;
+      if (e.key === "Tab") {
+        e.preventDefault();
+        State.selectedNodeIndex = (State.selectedNodeIndex + 1) % State.nodes.length;
+      }
+      if (key === "a" || e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        State.keysHeld.left = true;
+      }
+      if (key === "d" || e.key === "ArrowRight" || e.key === "ArrowDown") {
+        State.keysHeld.right = true;
+      }
+    },
+
+    onKeyUp(e) {
+      const key = e.key.toLowerCase();
+      if (key === "a" || e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        State.keysHeld.left = false;
+      }
+      if (key === "d" || e.key === "ArrowRight" || e.key === "ArrowDown") {
+        State.keysHeld.right = false;
+      }
+    },
+
+    update(delta) {
+      const speed = 0.72;
+      const dir = (State.keysHeld.right ? 1 : 0) - (State.keysHeld.left ? 1 : 0);
+      if (dir !== 0 && State.draggingNodeIndex === -1) {
+        const idx = State.selectedNodeIndex;
+        State.nodes[idx].targetPos = this.clampNodePos(
+          idx,
+          State.nodes[idx].targetPos + dir * speed * delta
+        );
+      }
+
+      const smooth = 1 - Math.exp(-14 * delta);
+      State.nodes.forEach((node) => {
+        node.pos += (node.targetPos - node.pos) * smooth;
+      });
+    },
   };
 
   /* ------------------------------------------------------------------------
@@ -455,45 +637,203 @@
     },
 
     drawPendulumSilhouette(ctx, state) {
-      const { centerX, centerY, dialRadius, elapsed } = state;
-      const pivotX = centerX;
-      const pivotY = centerY - dialRadius * 0.62;
-      const rodLength = dialRadius * 1.24;
-      const swingAngle = Math.sin(elapsed * 1.15) * 0.22;
-      const bobRadius = Math.max(15, dialRadius * 0.11);
+      const metrics = PendulumGeometry.getMetrics(state);
+      const {
+        pivotX,
+        pivotY,
+        rodLength,
+        swingAngle,
+        bobRadius,
+        rodWidth,
+        mountR,
+        slotTop,
+        slotBottom,
+        nodeRadius: nodeR,
+      } = metrics;
 
       ctx.save();
       ctx.translate(pivotX, pivotY);
+
+      // Fixed top pivot mount bracket
+      ctx.beginPath();
+      ctx.arc(0, 0, mountR, 0, Math.PI * 2);
+      const mountGrad = ctx.createRadialGradient(-mountR * 0.3, -mountR * 0.3, 1, 0, 0, mountR);
+      mountGrad.addColorStop(0, "#fff2cf");
+      mountGrad.addColorStop(0.55, CONFIG.palette.brassMid);
+      mountGrad.addColorStop(1, CONFIG.palette.brassShadow);
+      ctx.fillStyle = mountGrad;
+      ctx.fill();
+      ctx.strokeStyle = CONFIG.palette.brassLight;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
       ctx.rotate(swingAngle);
 
-      // Subtle pendulum rod
-      const rodGrad = ctx.createLinearGradient(-4, 0, 4, 0);
-      rodGrad.addColorStop(0, "rgba(128, 88, 30, 0.35)");
-      rodGrad.addColorStop(0.5, "rgba(244, 220, 158, 0.55)");
-      rodGrad.addColorStop(1, "rgba(128, 88, 30, 0.35)");
+      // Soft drop shadow for pendulum assembly
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 6;
+
+      // Metallic pendulum rod
+      const rodGrad = ctx.createLinearGradient(-rodWidth * 0.5, 0, rodWidth * 0.5, 0);
+      rodGrad.addColorStop(0, CONFIG.palette.brassShadow);
+      rodGrad.addColorStop(0.28, CONFIG.palette.brassLight);
+      rodGrad.addColorStop(0.6, CONFIG.palette.brassMid);
+      rodGrad.addColorStop(1, CONFIG.palette.brassShadow);
 
       ctx.fillStyle = rodGrad;
-      ctx.fillRect(-3, 0, 6, rodLength);
+      ctx.beginPath();
+      ctx.roundRect(-rodWidth * 0.5, 0, rodWidth, rodLength, rodWidth * 0.4);
+      ctx.fill();
+      ctx.restore();
 
-      // Pendulum bob
+      // Recessed dark guide slot along rod for sliding nodes
+      ctx.fillStyle = "rgba(12, 8, 5, 0.88)";
+      ctx.beginPath();
+      ctx.roundRect(-rodWidth * 0.24, slotTop, rodWidth * 0.48, slotBottom - slotTop, 3);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(244, 220, 158, 0.3)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      // Graduated calibration ticks along the slot
+      ctx.strokeStyle = "rgba(244, 220, 158, 0.42)";
+      ctx.lineWidth = 1;
+      const tickCount = 8;
+      for (let i = 0; i <= tickCount; i++) {
+        const ty = slotTop + ((slotBottom - slotTop) * i) / tickCount;
+        const halfLen = i % 2 === 0 ? rodWidth * 0.85 : rodWidth * 0.58;
+        ctx.beginPath();
+        ctx.moveTo(-halfLen, ty);
+        ctx.lineTo(-rodWidth * 0.38, ty);
+        ctx.moveTo(rodWidth * 0.38, ty);
+        ctx.lineTo(halfLen, ty);
+        ctx.stroke();
+      }
+
+      // Two interactive sliding nodes with selection, hover & drag feedback
+      state.nodes.forEach((node, index) => {
+        const ny = slotTop + (slotBottom - slotTop) * node.pos;
+        const isSelected = index === state.selectedNodeIndex;
+        const isHovered = index === state.hoveredNodeIndex;
+        const isDragging = index === state.draggingNodeIndex;
+        const scale = isDragging ? 1.12 : isHovered ? 1.06 : 1;
+
+        ctx.save();
+        ctx.translate(0, ny);
+        ctx.scale(scale, scale);
+
+        // Selection ring
+        if (isSelected) {
+          ctx.beginPath();
+          ctx.arc(0, 0, nodeR * 1.48, 0, Math.PI * 2);
+          ctx.strokeStyle = node.rim;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([4, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Collar clamp gripping the rod
+        ctx.fillStyle = "rgba(24, 17, 11, 0.92)";
+        ctx.strokeStyle = isSelected ? node.rim : CONFIG.palette.brassMid;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(-nodeR * 1.15, -nodeR * 0.52, nodeR * 2.3, nodeR * 1.04, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Outer halo glow
+        ctx.beginPath();
+        ctx.arc(0, 0, nodeR * (isDragging ? 1.38 : 1.18), 0, Math.PI * 2);
+        ctx.fillStyle = node.glow;
+        ctx.fill();
+
+        // Node jewel body
+        const nodeGrad = ctx.createRadialGradient(
+          -nodeR * 0.28,
+          -nodeR * 0.28,
+          nodeR * 0.12,
+          0,
+          0,
+          nodeR
+        );
+        nodeGrad.addColorStop(0, "#ffffff");
+        nodeGrad.addColorStop(0.32, node.rim);
+        nodeGrad.addColorStop(0.85, node.color);
+        nodeGrad.addColorStop(1, "rgba(18, 12, 7, 0.9)");
+
+        ctx.beginPath();
+        ctx.arc(0, 0, nodeR, 0, Math.PI * 2);
+        ctx.fillStyle = nodeGrad;
+        ctx.fill();
+        ctx.strokeStyle = isSelected ? "#ffffff" : node.rim;
+        ctx.lineWidth = isSelected ? 2 : 1.6;
+        ctx.stroke();
+
+        // Crisp node label
+        ctx.fillStyle = "#16100a";
+        ctx.font = `700 ${Math.max(9, Math.floor(nodeR * 0.95))}px "Cinzel", Georgia, serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(node.id, 0, 0.5);
+
+        ctx.restore();
+      });
+
+      // Detailed brass pendulum weight (bob)
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetY = 6;
+
       const bobGrad = ctx.createRadialGradient(
-        -bobRadius * 0.28,
-        rodLength - bobRadius * 0.28,
+        -bobRadius * 0.3,
+        rodLength - bobRadius * 0.3,
         bobRadius * 0.1,
         0,
         rodLength,
         bobRadius
       );
-      bobGrad.addColorStop(0, "rgba(255, 243, 207, 0.68)");
-      bobGrad.addColorStop(0.5, "rgba(201, 155, 73, 0.52)");
-      bobGrad.addColorStop(1, "rgba(58, 37, 10, 0.65)");
+      bobGrad.addColorStop(0, "#fff8de");
+      bobGrad.addColorStop(0.35, CONFIG.palette.brassLight);
+      bobGrad.addColorStop(0.75, CONFIG.palette.brassMid);
+      bobGrad.addColorStop(1, CONFIG.palette.brassShadow);
 
       ctx.beginPath();
       ctx.arc(0, rodLength, bobRadius, 0, Math.PI * 2);
       ctx.fillStyle = bobGrad;
       ctx.fill();
-      ctx.strokeStyle = "rgba(244, 220, 158, 0.48)";
-      ctx.lineWidth = 1.6;
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = "#fff0c4";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Concentric engraved rings on the brass bob
+      ctx.beginPath();
+      ctx.arc(0, rodLength, bobRadius * 0.7, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(74, 52, 18, 0.6)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, rodLength, bobRadius * 0.32, 0, Math.PI * 2);
+      ctx.fillStyle = CONFIG.palette.copper;
+      ctx.fill();
+      ctx.strokeStyle = CONFIG.palette.brassLight;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.restore();
+
+      // Central pivot pin rivet on top
+      ctx.beginPath();
+      ctx.arc(0, 0, mountR * 0.42, 0, Math.PI * 2);
+      ctx.fillStyle = "#1a120a";
+      ctx.fill();
+      ctx.strokeStyle = CONFIG.palette.brassLight;
+      ctx.lineWidth = 1;
       ctx.stroke();
 
       ctx.restore();
@@ -632,6 +972,7 @@
     State.lastTimestamp = timestamp;
     State.elapsed += delta;
 
+    NodeController.update(delta);
     ThemeRenderer.render(CanvasManager.ctx, State);
     State.rafId = window.requestAnimationFrame(frame);
   }
@@ -641,6 +982,7 @@
    * --------------------------------------------------------------------- */
   function init() {
     CanvasManager.init(CONFIG.canvasId);
+    NodeController.init(CanvasManager.canvas);
     MenuUI.init();
     State.rafId = window.requestAnimationFrame(frame);
   }
