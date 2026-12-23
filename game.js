@@ -141,9 +141,10 @@
       const activeCount = State.currentLevel === 2 ? 4 : 2;
 
       // Compute base target frequencies from pendulum nodes
+      const tempoMult = State.currentLevel === 2 ? TempoShiftSystem.currentMultiplier : 1;
       const baseFreqs = State.platforms.slice(0, activeCount).map((platform, index) => {
         const node = State.nodes[index];
-        return platform.minFreq + (platform.maxFreq - platform.minFreq) * node.pos;
+        return (platform.minFreq + (platform.maxFreq - platform.minFreq) * node.pos) * tempoMult;
       });
 
       // Level 2 coupled gear momentum: neighboring platforms influence each other's cadence
@@ -1542,6 +1543,47 @@
   };
 
   /* ------------------------------------------------------------------------
+   * Level 2: Dynamic Tempo Shifting System
+   * --------------------------------------------------------------------- */
+  const TempoShiftSystem = {
+    patterns: [
+      { name: "Adagio", mult: 0.75 },
+      { name: "Andante", mult: 1.0 },
+      { name: "Allegro", mult: 1.22 },
+      { name: "Presto", mult: 1.38 },
+    ],
+    currentPattern: "Andante",
+    currentMultiplier: 1.0,
+    targetMultiplier: 1.0,
+    timer: 5.0,
+
+    reset() {
+      this.currentPattern = "Andante";
+      this.currentMultiplier = 1.0;
+      this.targetMultiplier = 1.0;
+      this.timer = 5.0;
+    },
+
+    update(delta) {
+      if (State.currentLevel !== 2 || State.mode !== "level1") {
+        this.currentMultiplier = 1.0;
+        return;
+      }
+
+      this.timer -= delta;
+      if (this.timer <= 0) {
+        const next = this.patterns[Math.floor(Math.random() * this.patterns.length)];
+        this.currentPattern = next.name;
+        this.targetMultiplier = next.mult;
+        this.timer = 4.5 + Math.random() * 3.0;
+      }
+
+      this.currentMultiplier +=
+        (this.targetMultiplier - this.currentMultiplier) * (1 - Math.exp(-2.8 * delta));
+    },
+  };
+
+  /* ------------------------------------------------------------------------
    * Level 2: Slipping Mainspring Hazards
    * --------------------------------------------------------------------- */
   const SpringHazardSystem = {
@@ -1726,6 +1768,7 @@
       State.nodes[3].targetPos = 0.88;
       State.selectedNodeIndex = 0;
       State.cadenceSynced = false;
+      TempoShiftSystem.reset();
       SpringHazardSystem.reset();
       const rects = PlatformSystem.getRects(State);
       if (rects.length > 0) {
@@ -1758,11 +1801,15 @@
     updateHUD() {
       const badge = document.getElementById("syncBadge");
       if (!badge) return;
+      const tempoPrefix =
+        State.currentLevel === 2
+          ? `Tempo: ${TempoShiftSystem.currentPattern} (${TempoShiftSystem.currentMultiplier.toFixed(2)}x) · `
+          : "";
       if (State.cadenceSynced) {
-        badge.textContent = "Sync: Matched! Exit Open";
+        badge.textContent = `${tempoPrefix}Sync: Matched! Exit Open`;
         badge.classList.add("synced");
       } else {
-        badge.textContent = "Sync: Adjusting";
+        badge.textContent = `${tempoPrefix}Sync: Adjusting`;
         badge.classList.remove("synced");
       }
     },
@@ -1928,6 +1975,7 @@
 
     // Pause gameplay updates when Victory or Game Over overlay is active
     if (State.mode !== "complete" && State.mode !== "gameover") {
+      TempoShiftSystem.update(delta);
       NodeController.update(delta);
       PlatformSystem.update(delta);
       PlayerSystem.update(delta);
