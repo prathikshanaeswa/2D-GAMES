@@ -61,8 +61,8 @@
     keysHeld: { left: false, right: false },
     // Moving platforms driven by pendulum node positions
     platforms: [
-      { id: "A", color: "#5eead4", rim: "#99f6e4", minFreq: 0.28, maxFreq: 1.0, freq: 0.5, phase: 0, offset: 0, prevOffset: 0, direction: 1 },
-      { id: "B", color: "#fbbf24", rim: "#fde68a", minFreq: 0.22, maxFreq: 0.9, freq: 0.65, phase: Math.PI, offset: 0, prevOffset: 0, direction: -1 },
+      { id: "A", color: "#5eead4", rim: "#99f6e4", pattern: "SINE", minFreq: 0.28, maxFreq: 1.05, freq: 0.5, phase: 0, offset: 0, prevOffset: 0, direction: 1 },
+      { id: "B", color: "#fbbf24", rim: "#fde68a", pattern: "SWING", minFreq: 0.2, maxFreq: 0.85, freq: 0.65, phase: Math.PI, offset: 0, prevOffset: 0, direction: -1 },
     ],
     // Clockwork player state
     player: {
@@ -106,6 +106,8 @@
           id: platform.id,
           color: platform.color,
           rim: platform.rim,
+          pattern: platform.pattern,
+          freq: platform.freq,
           rx,
           ry,
           railHalfHeight,
@@ -128,7 +130,16 @@
         platform.freq += (targetFreq - platform.freq) * (1 - Math.exp(-8 * delta));
         platform.prevOffset = platform.offset;
         platform.phase += delta * platform.freq * Math.PI * 2;
-        platform.offset = Math.sin(platform.phase);
+
+        if (platform.pattern === "SINE") {
+          platform.offset = Math.sin(platform.phase);
+        } else {
+          // Eased triangle wave for distinct mechanical swing timing
+          const norm = ((platform.phase / (Math.PI * 2)) % 1 + 1) % 1;
+          const tri = norm < 0.5 ? norm * 4 - 1 : 3 - norm * 4;
+          platform.offset = Math.tanh(tri * 1.45) / Math.tanh(1.45);
+        }
+
         if (Math.abs(platform.offset - platform.prevOffset) > 0.0001) {
           platform.direction = platform.offset > platform.prevOffset ? 1 : -1;
         }
@@ -190,6 +201,46 @@
         ctx.beginPath();
         ctx.roundRect(rx - w * 0.34, py - 2, w * 0.68, 4, 2);
         ctx.fill();
+
+        // Directional movement indicator arrow
+        const arrowY = py - rect.direction * (h * 0.5 + 8);
+        ctx.fillStyle = rect.rim;
+        ctx.beginPath();
+        if (rect.direction > 0) {
+          ctx.moveTo(rx, arrowY - 5);
+          ctx.lineTo(rx - 5, arrowY + 2);
+          ctx.lineTo(rx + 5, arrowY + 2);
+        } else {
+          ctx.moveTo(rx, arrowY + 5);
+          ctx.lineTo(rx - 5, arrowY - 2);
+          ctx.lineTo(rx + 5, arrowY - 2);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Cadence readout badge below the rail
+        const bpm = Math.round(rect.freq * 60);
+        const badgeY = ry + railHalfHeight + 24;
+        const badgeW = Math.max(78, w * 1.42);
+        const badgeH = 34;
+
+        ctx.fillStyle = "rgba(14, 10, 7, 0.84)";
+        ctx.strokeStyle = `${rect.color}88`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(rx - badgeW * 0.5, badgeY - badgeH * 0.5, badgeW, badgeH, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = '600 10px "Cinzel", Georgia, serif';
+        ctx.fillStyle = rect.rim;
+        ctx.fillText(`PLAT ${rect.id} · ${rect.pattern}`, rx, badgeY - 6);
+
+        ctx.font = '600 11px "Cinzel", Georgia, serif';
+        ctx.fillStyle = "#f3e6c9";
+        ctx.fillText(`${rect.freq.toFixed(2)} Hz · ${bpm} BPM`, rx, badgeY + 8);
 
         ctx.restore();
       });
