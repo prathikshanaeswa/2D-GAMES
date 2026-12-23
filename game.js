@@ -86,6 +86,7 @@
     currentLevel: 1, // 1 | 2
     mode: "menu", // "menu" | "level1" | "complete" | "gameover"
     cadenceSynced: false,
+    syncedCount: 0,
     syncTolerance: 0.14,
     level2Unlocked: false,
   };
@@ -410,11 +411,21 @@
         this.spawnOnPlatform(rects[0]);
       }
 
-      // Level 1 cadence matching & exit door check
+      // Level 1 & 2 cadence matching & exit door check
       if (State.mode === "level1") {
         const wasSynced = State.cadenceSynced;
-        const diff = Math.abs(State.platforms[0].freq - State.platforms[1].freq);
-        State.cadenceSynced = diff <= State.syncTolerance;
+        if (State.currentLevel === 2) {
+          const freqs = State.platforms.slice(0, 4).map((plat) => plat.freq);
+          const avg = freqs.reduce((sum, f) => sum + f, 0) / freqs.length;
+          const maxDiff = Math.max(...freqs) - Math.min(...freqs);
+          State.syncedCount = freqs.filter((f) => Math.abs(f - avg) <= State.syncTolerance * 0.6).length;
+          State.cadenceSynced = maxDiff <= State.syncTolerance;
+        } else {
+          const diff = Math.abs(State.platforms[0].freq - State.platforms[1].freq);
+          State.cadenceSynced = diff <= State.syncTolerance;
+          State.syncedCount = State.cadenceSynced ? 2 : 0;
+        }
+
         if (State.cadenceSynced && !wasSynced) {
           SoundFX.play("unlock");
         }
@@ -1808,6 +1819,9 @@
       if (State.cadenceSynced) {
         badge.textContent = `${tempoPrefix}Sync: Matched! Exit Open`;
         badge.classList.add("synced");
+      } else if (State.currentLevel === 2) {
+        badge.textContent = `${tempoPrefix}Sync: ${State.syncedCount}/4 Nodes`;
+        badge.classList.remove("synced");
       } else {
         badge.textContent = `${tempoPrefix}Sync: Adjusting`;
         badge.classList.remove("synced");
