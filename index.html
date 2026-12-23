@@ -40,6 +40,34 @@
       <p id="menuStatus" class="menu-status" aria-live="polite"></p>
     </main>
 
+    <!-- Level 1 HUD Overlay -->
+    <section id="levelHud" class="level-hud hidden" aria-label="Level 1 HUD">
+      <div class="hud-left">
+        <h2 class="hud-title">Level 1: First Tick</h2>
+        <p class="hud-instructions">
+          Match Platform A &amp; B cadences (drag nodes or A/D) to unlock the exit. Move: J/L &bull; Jump: W/Space
+        </p>
+      </div>
+      <div class="hud-right">
+        <span id="syncBadge" class="sync-badge">Sync: Adjusting</span>
+        <button type="button" id="resetLevelBtn" class="hud-btn">Reset</button>
+        <button type="button" id="backToMenuBtn" class="hud-btn">Menu</button>
+      </div>
+    </section>
+
+    <!-- Level 1 Complete Overlay -->
+    <section id="levelCompleteOverlay" class="complete-overlay hidden" aria-label="Level 1 complete">
+      <div class="complete-card">
+        <p class="complete-kicker">Pocketwatch Synchronized</p>
+        <h2 class="complete-title">Level 1 Complete!</h2>
+        <p class="complete-desc">You aligned the pendulum cadence and reached the brass exit door.</p>
+        <div class="complete-actions">
+          <button type="button" id="replayLevelBtn" class="btn btn-primary">Replay Level 1</button>
+          <button type="button" id="completeMenuBtn" class="btn btn-secondary">Main Menu</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Footer Status -->
     <footer class="game-footer">
       <span class="status-dot" aria-hidden="true"></span>

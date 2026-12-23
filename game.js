@@ -78,6 +78,10 @@
       initialized: false,
     },
     playerKeys: { left: false, right: false, jump: false },
+    // Level 1 state
+    mode: "menu", // "menu" | "level1" | "complete"
+    cadenceSynced: false,
+    syncTolerance: 0.14,
   };
 
   /* ------------------------------------------------------------------------
@@ -370,6 +374,20 @@
       if (p.y - p.radius > State.height + 60) {
         this.spawnOnPlatform(rects[0]);
       }
+
+      // Level 1 cadence matching & exit door check
+      if (State.mode === "level1") {
+        const diff = Math.abs(State.platforms[0].freq - State.platforms[1].freq);
+        State.cadenceSynced = diff <= State.syncTolerance;
+        Level1System.updateHUD();
+
+        const exit = Level1System.getExitDoor(State);
+        const dx = p.x - exit.x;
+        const dy = p.y - (exit.y - exit.height * 0.45);
+        if (State.cadenceSynced && Math.hypot(dx, dy) < exit.width * 0.72) {
+          Level1System.complete();
+        }
+      }
     },
 
     render(ctx, state) {
@@ -656,6 +674,9 @@
       this.drawPendulumSilhouette(ctx, state);
       this.drawPocketwatchDial(ctx, state);
       this.drawMechanicalDetails(ctx, state);
+      if (state.mode !== "menu") {
+        Level1System.render(ctx, state);
+      }
       PlatformSystem.render(ctx, state);
       PlayerSystem.render(ctx, state);
       this.drawGlassSheen(ctx, state);
@@ -1301,7 +1322,129 @@
   };
 
   /* ------------------------------------------------------------------------
-   * Main Menu UI Wiring (No Gameplay Yet)
+   * Level 1: Introductory Puzzle Stage
+   * --------------------------------------------------------------------- */
+  const Level1System = {
+    getStartPad(state) {
+      const rects = PlatformSystem.getRects(state);
+      const leftPlat = rects[0];
+      return {
+        x: Math.max(44, leftPlat.x - 42),
+        y: leftPlat.ry + 8,
+      };
+    },
+
+    getExitDoor(state) {
+      const rects = PlatformSystem.getRects(state);
+      const rightPlat = rects[1];
+      const w = Math.max(36, state.dialRadius * 0.19);
+      const h = Math.max(54, state.dialRadius * 0.3);
+      return {
+        x: Math.min(state.width - w, rightPlat.x + rightPlat.width + 44),
+        y: rightPlat.ry + 8,
+        width: w,
+        height: h,
+      };
+    },
+
+    start() {
+      State.mode = "level1";
+      this.reset();
+      document.getElementById("menuOverlay")?.classList.add("hidden");
+      document.getElementById("levelHud")?.classList.remove("hidden");
+      document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
+    },
+
+    reset() {
+      State.nodes[0].pos = 0.25;
+      State.nodes[0].targetPos = 0.25;
+      State.nodes[1].pos = 0.78;
+      State.nodes[1].targetPos = 0.78;
+      State.cadenceSynced = false;
+      const rects = PlatformSystem.getRects(State);
+      if (rects.length > 0) {
+        PlayerSystem.spawnOnPlatform(rects[0]);
+      }
+      this.updateHUD();
+    },
+
+    complete() {
+      State.mode = "complete";
+      document.getElementById("levelCompleteOverlay")?.classList.remove("hidden");
+    },
+
+    backToMenu() {
+      State.mode = "menu";
+      document.getElementById("levelHud")?.classList.add("hidden");
+      document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
+      document.getElementById("menuOverlay")?.classList.remove("hidden");
+    },
+
+    updateHUD() {
+      const badge = document.getElementById("syncBadge");
+      if (!badge) return;
+      if (State.cadenceSynced) {
+        badge.textContent = "Sync: Matched! Exit Open";
+        badge.classList.add("synced");
+      } else {
+        badge.textContent = "Sync: Adjusting";
+        badge.classList.remove("synced");
+      }
+    },
+
+    render(ctx, state) {
+      const start = this.getStartPad(state);
+      const exit = this.getExitDoor(state);
+
+      // Start marker
+      ctx.save();
+      ctx.fillStyle = "rgba(18, 13, 9, 0.86)";
+      ctx.strokeStyle = CONFIG.palette.brassMid;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(start.x - 24, start.y - 10, 48, 20, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = CONFIG.palette.brassLight;
+      ctx.font = '600 10px "Cinzel", Georgia, serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("START", start.x, start.y);
+      ctx.restore();
+
+      // Arched brass exit door
+      ctx.save();
+      const unlocked = state.cadenceSynced;
+      ctx.shadowColor = unlocked ? "rgba(94, 234, 212, 0.55)" : "rgba(0, 0, 0, 0.65)";
+      ctx.shadowBlur = unlocked ? 18 : 10;
+
+      ctx.fillStyle = unlocked ? "rgba(18, 66, 62, 0.92)" : "rgba(22, 16, 11, 0.92)";
+      ctx.strokeStyle = unlocked ? "#5eead4" : CONFIG.palette.brassMid;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(
+        exit.x - exit.width * 0.5,
+        exit.y - exit.height,
+        exit.width,
+        exit.height,
+        [exit.width * 0.5, exit.width * 0.5, 4, 4]
+      );
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = unlocked ? "#99f6e4" : CONFIG.palette.ivory;
+      ctx.font = '600 9px "Cinzel", Georgia, serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(unlocked ? "EXIT" : "LOCKED", exit.x, exit.y - exit.height * 0.42);
+      ctx.restore();
+    },
+  };
+
+  /* ------------------------------------------------------------------------
+   * Main Menu & Level 1 UI Wiring
    * --------------------------------------------------------------------- */
   const MenuUI = {
     init() {
@@ -1309,17 +1452,20 @@
       const levelBtn = document.getElementById("levelSelectBtn");
       const statusEl = document.getElementById("menuStatus");
 
-      if (startBtn && statusEl) {
-        startBtn.addEventListener("click", () => {
-          statusEl.textContent = "Start Game selected — gameplay coming soon.";
-        });
+      if (startBtn) {
+        startBtn.addEventListener("click", () => Level1System.start());
       }
 
       if (levelBtn && statusEl) {
         levelBtn.addEventListener("click", () => {
-          statusEl.textContent = "Level Selection coming soon.";
+          statusEl.textContent = "Level 1: First Tick is ready — click Start Game to play.";
         });
       }
+
+      document.getElementById("resetLevelBtn")?.addEventListener("click", () => Level1System.reset());
+      document.getElementById("backToMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
+      document.getElementById("replayLevelBtn")?.addEventListener("click", () => Level1System.start());
+      document.getElementById("completeMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
     },
   };
 
