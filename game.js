@@ -1944,6 +1944,7 @@
 
       document.getElementById("menuOverlay")?.classList.add("hidden");
       document.getElementById("levelHud")?.classList.remove("hidden");
+      document.getElementById("touchControls")?.classList.remove("hidden");
       document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
       document.getElementById("gameOverOverlay")?.classList.add("hidden");
       document.getElementById("pauseOverlay")?.classList.add("hidden");
@@ -2020,6 +2021,7 @@
       State.mode = "menu";
       State.paused = false;
       document.getElementById("levelHud")?.classList.add("hidden");
+      document.getElementById("touchControls")?.classList.add("hidden");
       document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
       document.getElementById("gameOverOverlay")?.classList.add("hidden");
       document.getElementById("pauseOverlay")?.classList.add("hidden");
@@ -2261,6 +2263,24 @@
           Level1System.togglePause();
         }
       });
+
+      const bindHold = (id, key) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const set = (val) => {
+          if (!State.paused) State.playerKeys[key] = val;
+        };
+        el.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          set(true);
+        });
+        el.addEventListener("pointerup", () => set(false));
+        el.addEventListener("pointerleave", () => set(false));
+        el.addEventListener("pointercancel", () => set(false));
+      };
+      bindHold("touchLeftBtn", "left");
+      bindHold("touchRightBtn", "right");
+      bindHold("touchJumpBtn", "jump");
       document.getElementById("backToMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
       document.getElementById("replayLevelBtn")?.addEventListener("click", () => Level1System.start(State.currentLevel));
       document.getElementById("completeMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
