@@ -49,12 +49,14 @@
     elapsed: 0,
     lastTimestamp: 0,
     rafId: null,
-    // Interactive pendulum nodes
+    // Interactive pendulum nodes (2 in Level 1, 4 in Level 2)
     nodes: [
       { id: "A", pos: 0.3, targetPos: 0.3, color: "#5eead4", rim: "#99f6e4", glow: "rgba(94, 234, 212, 0.42)" },
       { id: "B", pos: 0.72, targetPos: 0.72, color: "#fbbf24", rim: "#fde68a", glow: "rgba(251, 191, 36, 0.42)" },
+      { id: "C", pos: 0.56, targetPos: 0.56, color: "#f59e0b", rim: "#fde68a", glow: "rgba(245, 158, 11, 0.42)" },
+      { id: "D", pos: 0.86, targetPos: 0.86, color: "#38bdf8", rim: "#bae6fd", glow: "rgba(56, 189, 248, 0.42)" },
     ],
-    nodeMinGap: 0.16,
+    nodeMinGap: 0.12,
     selectedNodeIndex: 0,
     hoveredNodeIndex: -1,
     draggingNodeIndex: -1,
@@ -63,6 +65,8 @@
     platforms: [
       { id: "A", color: "#5eead4", rim: "#99f6e4", pattern: "SINE", minFreq: 0.28, maxFreq: 1.05, freq: 0.5, phase: 0, offset: 0, prevOffset: 0, direction: 1 },
       { id: "B", color: "#fbbf24", rim: "#fde68a", pattern: "SWING", minFreq: 0.2, maxFreq: 0.85, freq: 0.65, phase: Math.PI, offset: 0, prevOffset: 0, direction: -1 },
+      { id: "C", color: "#f59e0b", rim: "#fde68a", pattern: "SINE", minFreq: 0.3, maxFreq: 1.1, freq: 0.6, phase: 0.8, offset: 0, prevOffset: 0, direction: 1 },
+      { id: "D", color: "#38bdf8", rim: "#bae6fd", pattern: "SWING", minFreq: 0.25, maxFreq: 0.95, freq: 0.55, phase: 2.1, offset: 0, prevOffset: 0, direction: -1 },
     ],
     // Clockwork player state
     player: {
@@ -100,26 +104,13 @@
       const maxOffsetX = state.width * 0.5 - platformW * 0.72;
       const offsetX = Math.min(railOffsetX, Math.max(dialRadius * 0.72, maxOffsetX));
 
-      const activePlatforms = isL2
-        ? [
-            ...state.platforms,
-            {
-              id: "C",
-              color: "#f59e0b",
-              rim: "#fde68a",
-              pattern: "SWING",
-              freq: (state.platforms[0].freq + state.platforms[1].freq) * 0.55,
-              offset: Math.sin(state.elapsed * 2.2),
-              prevOffset: Math.sin((state.elapsed - 0.016) * 2.2),
-              direction: Math.cos(state.elapsed * 2.2) >= 0 ? 1 : -1,
-            },
-          ]
-        : state.platforms;
+      const activeCount = state.currentLevel === 2 ? 4 : 2;
+      const activePlatforms = state.platforms.slice(0, activeCount);
 
       return activePlatforms.map((platform, index) => {
-        const side = index === 0 ? -1 : index === 1 ? 1 : 0;
+        const side = index === 0 ? -1 : index === 1 ? 1 : index === 2 ? -0.45 : 0.45;
         const rx = centerX + side * offsetX;
-        const ry = index === 2 ? centerY - dialRadius * 0.1 : centerY;
+        const ry = index >= 2 ? centerY - dialRadius * 0.12 : centerY;
         const travel = railHalfHeight - platformH * 0.9;
         const py = ry - platform.offset * travel;
         const prevPy = ry - platform.prevOffset * travel;
@@ -544,7 +535,8 @@
     hitTestNode(wx, wy) {
       const metrics = PendulumGeometry.getMetrics(State);
       const hitRadius = metrics.nodeRadius * 1.65;
-      for (let i = State.nodes.length - 1; i >= 0; i--) {
+      const activeCount = State.currentLevel === 2 ? 4 : 2;
+      for (let i = activeCount - 1; i >= 0; i--) {
         const pos = PendulumGeometry.nodeToWorld(metrics, State.nodes[i].pos);
         if (Math.hypot(wx - pos.x, wy - pos.y) <= hitRadius) {
           return i;
@@ -555,13 +547,9 @@
 
     clampNodePos(index, rawPos) {
       const gap = State.nodeMinGap;
-      let min = 0;
-      let max = 1;
-      if (index === 0) {
-        max = Math.max(0, State.nodes[1].targetPos - gap);
-      } else {
-        min = Math.min(1, State.nodes[0].targetPos + gap);
-      }
+      const activeCount = State.currentLevel === 2 ? 4 : 2;
+      const min = index > 0 ? Math.min(1, State.nodes[index - 1].targetPos + gap) : 0;
+      const max = index < activeCount - 1 ? Math.max(0, State.nodes[index + 1].targetPos - gap) : 1;
       return Math.max(min, Math.min(max, rawPos));
     },
 
@@ -602,11 +590,14 @@
 
     onKeyDown(e) {
       const key = e.key.toLowerCase();
+      const activeCount = State.currentLevel === 2 ? 4 : 2;
       if (key === "1") State.selectedNodeIndex = 0;
       if (key === "2") State.selectedNodeIndex = 1;
+      if (key === "3" && activeCount >= 3) State.selectedNodeIndex = 2;
+      if (key === "4" && activeCount >= 4) State.selectedNodeIndex = 3;
       if (e.key === "Tab") {
         e.preventDefault();
-        State.selectedNodeIndex = (State.selectedNodeIndex + 1) % State.nodes.length;
+        State.selectedNodeIndex = (State.selectedNodeIndex + 1) % activeCount;
       }
       if (key === "a" || e.key === "ArrowLeft" || e.key === "ArrowUp") {
         State.keysHeld.left = true;
@@ -712,6 +703,26 @@
       this.drawPendulumSilhouette(ctx, state);
       this.drawPocketwatchDial(ctx, state);
       this.drawMechanicalDetails(ctx, state);
+      // Subtle dashed connection lines from active nodes to their linked platforms
+      if (state.mode !== "menu") {
+        const rects = PlatformSystem.getRects(state);
+        const metrics = PendulumGeometry.getMetrics(state);
+        ctx.save();
+        ctx.setLineDash([4, 6]);
+        ctx.lineWidth = 1;
+        rects.forEach((rect, idx) => {
+          const node = state.nodes[idx];
+          if (!node) return;
+          const world = PendulumGeometry.nodeToWorld(metrics, node.pos);
+          ctx.strokeStyle = `${rect.color}44`;
+          ctx.beginPath();
+          ctx.moveTo(world.x, world.y);
+          ctx.lineTo(rect.rx, rect.centerY);
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+
       if (state.mode !== "menu") {
         Level1System.render(ctx, state);
       }
@@ -1169,8 +1180,9 @@
         ctx.stroke();
       }
 
-      // Two interactive sliding nodes with selection, hover & drag feedback
-      state.nodes.forEach((node, index) => {
+      // Interactive sliding nodes (2 in Level 1, 4 in Level 2)
+      const activeCount = state.currentLevel === 2 ? 4 : 2;
+      state.nodes.slice(0, activeCount).forEach((node, index) => {
         const ny = slotTop + (slotBottom - slotTop) * node.pos;
         const isSelected = index === state.selectedNodeIndex;
         const isHovered = index === state.hoveredNodeIndex;
@@ -1538,10 +1550,15 @@
     },
 
     reset() {
-      State.nodes[0].pos = 0.25;
-      State.nodes[0].targetPos = 0.25;
-      State.nodes[1].pos = 0.78;
-      State.nodes[1].targetPos = 0.78;
+      State.nodes[0].pos = 0.18;
+      State.nodes[0].targetPos = 0.18;
+      State.nodes[1].pos = 0.42;
+      State.nodes[1].targetPos = 0.42;
+      State.nodes[2].pos = 0.66;
+      State.nodes[2].targetPos = 0.66;
+      State.nodes[3].pos = 0.88;
+      State.nodes[3].targetPos = 0.88;
+      State.selectedNodeIndex = 0;
       State.cadenceSynced = false;
       const rects = PlatformSystem.getRects(State);
       if (rects.length > 0) {
