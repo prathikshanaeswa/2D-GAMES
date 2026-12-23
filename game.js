@@ -138,9 +138,25 @@
     },
 
     update(delta) {
-      State.platforms.forEach((platform, index) => {
+      const activeCount = State.currentLevel === 2 ? 4 : 2;
+
+      // Compute base target frequencies from pendulum nodes
+      const baseFreqs = State.platforms.slice(0, activeCount).map((platform, index) => {
         const node = State.nodes[index];
-        const targetFreq = platform.minFreq + (platform.maxFreq - platform.minFreq) * node.pos;
+        return platform.minFreq + (platform.maxFreq - platform.minFreq) * node.pos;
+      });
+
+      // Level 2 coupled gear momentum: neighboring platforms influence each other's cadence
+      const coupledTargets = baseFreqs.map((freq, index) => {
+        if (State.currentLevel !== 2) return freq;
+        const leftNeighbor = index > 0 ? baseFreqs[index - 1] : freq;
+        const rightNeighbor = index < activeCount - 1 ? baseFreqs[index + 1] : freq;
+        const neighborAvg = (leftNeighbor + rightNeighbor) * 0.5;
+        return freq * 0.72 + neighborAvg * 0.28;
+      });
+
+      State.platforms.slice(0, activeCount).forEach((platform, index) => {
+        const targetFreq = coupledTargets[index];
         platform.freq += (targetFreq - platform.freq) * (1 - Math.exp(-8 * delta));
         platform.prevOffset = platform.offset;
         platform.phase += delta * platform.freq * Math.PI * 2;
@@ -1024,36 +1040,62 @@
 
     drawLevel2Interior(ctx, state) {
       const { centerX, centerY, dialRadius, elapsed } = state;
+      const fA = state.platforms[0].freq;
+      const fB = state.platforms[1].freq;
+      const fC = state.platforms[2].freq;
+      const fD = state.platforms[3].freq;
+      const avgFreq = (fA + fB + fC + fD) * 0.25;
 
-      // Interconnected puzzle rings
+      // Interconnected puzzle rings driven by coupled momentum
       ctx.save();
       ctx.translate(centerX, centerY);
       [0.42, 0.66, 0.84].forEach((scale, idx) => {
         ctx.save();
-        ctx.rotate(elapsed * (idx % 2 === 0 ? 0.08 : -0.06));
+        ctx.rotate(elapsed * avgFreq * (idx % 2 === 0 ? 0.14 : -0.11));
         ctx.beginPath();
         ctx.arc(0, 0, dialRadius * scale, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(180, 125, 58, 0.24)";
+        ctx.strokeStyle = "rgba(180, 125, 58, 0.28)";
         ctx.lineWidth = idx === 1 ? 2.2 : 1.2;
         ctx.setLineDash(idx === 1 ? [10, 8] : [4, 6]);
         ctx.stroke();
         ctx.restore();
       });
+
+      // Momentum transfer arcs between neighboring gears
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.28)";
+      ctx.lineWidth = 1.6;
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * avgFreq * 6);
+      ctx.globalAlpha = 0.25 + pulse * 0.35;
+      ctx.beginPath();
+      ctx.moveTo(-dialRadius * 0.34, dialRadius * 0.18);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(dialRadius * 0.34, -dialRadius * 0.18);
+      ctx.stroke();
       ctx.restore();
 
-      // Extra interconnected bronze & gold gears
-      this.drawGear(ctx, centerX, centerY, dialRadius * 0.28, 12, elapsed * 0.16, {
-        alpha: 0.26,
+      // Meshed counter-rotating gears synchronized to coupled platform frequencies
+      this.drawGear(ctx, centerX, centerY, dialRadius * 0.28, 12, elapsed * avgFreq * 0.35, {
+        alpha: 0.28,
         tone: "bronze",
       });
-      this.drawGear(ctx, centerX - dialRadius * 0.34, centerY + dialRadius * 0.18, dialRadius * 0.17, 10, -elapsed * 0.26, {
-        alpha: 0.3,
-        tone: "brass",
-      });
-      this.drawGear(ctx, centerX + dialRadius * 0.34, centerY - dialRadius * 0.18, dialRadius * 0.17, 10, -elapsed * 0.26, {
-        alpha: 0.3,
-        tone: "brass",
-      });
+      this.drawGear(
+        ctx,
+        centerX - dialRadius * 0.34,
+        centerY + dialRadius * 0.18,
+        dialRadius * 0.17,
+        10,
+        -elapsed * fA * 0.55,
+        { alpha: 0.34, tone: "brass" }
+      );
+      this.drawGear(
+        ctx,
+        centerX + dialRadius * 0.34,
+        centerY - dialRadius * 0.18,
+        dialRadius * 0.17,
+        10,
+        -elapsed * fB * 0.55,
+        { alpha: 0.34, tone: "brass" }
+      );
     },
 
     drawAmbientGears(ctx, state) {
