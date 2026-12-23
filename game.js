@@ -79,6 +79,8 @@
       onPlatformIndex: -1,
       squash: 0,
       landingFlash: 0,
+      damageFlash: 0,
+      walkPhase: 0,
       initialized: false,
     },
     playerKeys: { left: false, right: false, jump: false },
@@ -329,9 +331,15 @@
         return;
       }
 
-      // Decay feedback effects
+      // Decay feedback effects & advance walk cycle
       p.squash = Math.max(0, p.squash - delta * 4.8);
       p.landingFlash = Math.max(0, p.landingFlash - delta * 3.2);
+      p.damageFlash = Math.max(0, p.damageFlash - delta * 2.5);
+      if (p.grounded && Math.abs(p.vx) > 12) {
+        p.walkPhase += delta * (Math.abs(p.vx) * 0.06);
+      } else {
+        p.walkPhase = 0;
+      }
 
       // Horizontal movement (J/L so A/D & Arrows stay on pendulum nodes)
       const moveDir = (State.playerKeys.right ? 1 : 0) - (State.playerKeys.left ? 1 : 0);
@@ -448,11 +456,13 @@
       const p = state.player;
       if (!p.initialized) return;
 
-      const scaleX = 1 + p.squash * 0.36;
-      const scaleY = 1 - p.squash * 0.28;
+      const airStretch = p.grounded ? 0 : Math.min(0.16, Math.abs(p.vy) / 2200);
+      const walkBob = p.grounded && Math.abs(p.vx) > 12 ? Math.abs(Math.sin(p.walkPhase)) * 2.2 : 0;
+      const scaleX = 1 + p.squash * 0.36 - airStretch * 0.45;
+      const scaleY = 1 - p.squash * 0.28 + airStretch;
 
       ctx.save();
-      ctx.translate(p.x, p.y + p.radius * (1 - scaleY));
+      ctx.translate(p.x, p.y - walkBob + p.radius * (1 - scaleY));
 
       if (p.landingFlash > 0.01) {
         const ringR = p.radius * (1.2 + (1 - p.landingFlash) * 1.4);
@@ -488,7 +498,7 @@
 
       ctx.beginPath();
       ctx.arc(0, 0, p.radius * 0.42, 0, Math.PI * 2);
-      ctx.fillStyle = p.grounded ? "#fbbf24" : "#5eead4";
+      ctx.fillStyle = p.damageFlash > 0.1 ? "#ef4444" : p.grounded ? "#fbbf24" : "#5eead4";
       ctx.fill();
 
       ctx.restore();
@@ -1877,6 +1887,7 @@
     complete() {
       State.mode = "complete";
       State.level2Unlocked = true;
+      ParticleSystem.burst(State.player.x, State.player.y, "#5eead4", 16);
       SoundFX.play("win");
       const replayBtn = document.getElementById("replayLevelBtn");
       const descEl = document.querySelector("#levelCompleteOverlay .complete-desc");
@@ -1894,6 +1905,8 @@
 
     gameOver() {
       State.mode = "gameover";
+      State.player.damageFlash = 1;
+      ParticleSystem.burst(State.player.x, State.player.y, "#ef4444", 12);
       SoundFX.play("lose");
       const retryBtn = document.getElementById("retryLevelBtn");
       const descEl = document.querySelector("#gameOverOverlay .complete-desc");
