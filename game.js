@@ -1970,18 +1970,46 @@
   };
 
   /* ------------------------------------------------------------------------
+   * Screen Transition Helper
+   * --------------------------------------------------------------------- */
+  const ScreenTransition = {
+    busy: false,
+
+    run(callback) {
+      const veil = document.getElementById("screenFade");
+      if (!veil || this.busy) {
+        callback();
+        return;
+      }
+      this.busy = true;
+      veil.classList.add("active");
+      window.setTimeout(() => {
+        callback();
+        window.requestAnimationFrame(() => {
+          veil.classList.remove("active");
+          this.busy = false;
+        });
+      }, 170);
+    },
+  };
+
+  /* ------------------------------------------------------------------------
    * Level Selection UI
    * --------------------------------------------------------------------- */
   const LevelSelectUI = {
     open() {
-      this.refresh();
-      document.getElementById("menuOverlay")?.classList.add("hidden");
-      document.getElementById("levelSelectOverlay")?.classList.remove("hidden");
+      ScreenTransition.run(() => {
+        this.refresh();
+        document.getElementById("menuOverlay")?.classList.add("hidden");
+        document.getElementById("levelSelectOverlay")?.classList.remove("hidden");
+      });
     },
 
     close() {
-      document.getElementById("levelSelectOverlay")?.classList.add("hidden");
-      document.getElementById("menuOverlay")?.classList.remove("hidden");
+      ScreenTransition.run(() => {
+        document.getElementById("levelSelectOverlay")?.classList.add("hidden");
+        document.getElementById("menuOverlay")?.classList.remove("hidden");
+      });
     },
 
     refresh() {
@@ -2019,7 +2047,7 @@
       const levelBtn = document.getElementById("levelSelectBtn");
 
       if (startBtn) {
-        startBtn.addEventListener("click", () => Level1System.start());
+        startBtn.addEventListener("click", () => ScreenTransition.run(() => Level1System.start(1)));
       }
 
       if (levelBtn) {
@@ -2028,13 +2056,17 @@
 
       document.getElementById("levelSelectBackBtn")?.addEventListener("click", () => LevelSelectUI.close());
       document.getElementById("playLevel1Btn")?.addEventListener("click", () => {
-        document.getElementById("levelSelectOverlay")?.classList.add("hidden");
-        Level1System.start();
+        ScreenTransition.run(() => {
+          document.getElementById("levelSelectOverlay")?.classList.add("hidden");
+          Level1System.start(1);
+        });
       });
       document.getElementById("playLevel2Btn")?.addEventListener("click", () => {
         if (State.level2Unlocked) {
-          document.getElementById("levelSelectOverlay")?.classList.add("hidden");
-          Level1System.start(2);
+          ScreenTransition.run(() => {
+            document.getElementById("levelSelectOverlay")?.classList.add("hidden");
+            Level1System.start(2);
+          });
         }
       });
 

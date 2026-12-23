@@ -388,6 +388,27 @@ body {
 .hud-btn:hover {
   border-color: var(--brass-bright);
   background: rgba(48, 36, 24, 0.94);
+  transform: translateY(-1px);
+}
+
+.hud-btn:active {
+  transform: scale(0.97);
+}
+
+/* Smooth Screen Transition Veil */
+.screen-fade {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: radial-gradient(circle at center, #1c130a 0%, #090604 100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.screen-fade.active {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 /* Level 1 Complete / Game Over Overlays */
