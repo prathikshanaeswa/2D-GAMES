@@ -88,6 +88,7 @@
     currentLevel: 1, // 1 | 2
     mode: "menu", // "menu" | "level1" | "complete" | "gameover"
     paused: false,
+    levelElapsed: 0,
     cadenceSynced: false,
     syncedCount: 0,
     syncTolerance: 0.14,
@@ -1802,6 +1803,96 @@
   };
 
   /* ------------------------------------------------------------------------
+   * Persistent Progress & High-Score System (localStorage)
+   * --------------------------------------------------------------------- */
+  const ProgressSystem = {
+    STORAGE_KEY: "chronoGearProgress_v1",
+    data: {
+      completedLevels: [],
+      bestTime: null,
+      attempts: 0,
+      wins: 0,
+      level2Unlocked: false,
+    },
+
+    load() {
+      try {
+        const raw = window.localStorage.getItem(this.STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          this.data = {
+            completedLevels: Array.isArray(parsed.completedLevels) ? parsed.completedLevels : [],
+            bestTime: typeof parsed.bestTime === "number" ? parsed.bestTime : null,
+            attempts: Number(parsed.attempts) || 0,
+            wins: Number(parsed.wins) || 0,
+            level2Unlocked: Boolean(parsed.level2Unlocked),
+          };
+        }
+      } catch (_) {
+        // Ignore storage errors in restricted environments
+      }
+      State.level2Unlocked = this.data.level2Unlocked;
+      this.render();
+    },
+
+    save() {
+      try {
+        window.localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.data));
+      } catch (_) {}
+    },
+
+    recordAttempt() {
+      this.data.attempts += 1;
+      this.save();
+      this.render();
+    },
+
+    recordWin(levelNum, timeSeconds) {
+      this.data.wins += 1;
+      if (!this.data.completedLevels.includes(levelNum)) {
+        this.data.completedLevels.push(levelNum);
+      }
+      if (levelNum === 1) {
+        this.data.level2Unlocked = true;
+      }
+      if (this.data.bestTime === null || timeSeconds < this.data.bestTime) {
+        this.data.bestTime = timeSeconds;
+      }
+      this.save();
+      this.render();
+    },
+
+    clear() {
+      if (!window.confirm("Clear all saved Chrono Gear progress and best times?")) {
+        return;
+      }
+      this.data = {
+        completedLevels: [],
+        bestTime: null,
+        attempts: 0,
+        wins: 0,
+        level2Unlocked: false,
+      };
+      State.level2Unlocked = false;
+      this.save();
+      this.render();
+      LevelSelectUI.refresh();
+    },
+
+    render() {
+      const summaryEl = document.getElementById("progressSummary");
+      const statsEl = document.getElementById("progressStats");
+      if (summaryEl) {
+        const best = this.data.bestTime !== null ? `${this.data.bestTime.toFixed(1)}s` : "--";
+        summaryEl.textContent = `Completed: ${this.data.completedLevels.length}/2 • Best Time: ${best}`;
+      }
+      if (statsEl) {
+        statsEl.textContent = `Attempts: ${this.data.attempts} • Completions: ${this.data.wins}`;
+      }
+    },
+  };
+
+  /* ------------------------------------------------------------------------
    * Level 1 & 2: Playable Puzzle Stages
    * --------------------------------------------------------------------- */
   const Level1System = {
@@ -1834,7 +1925,9 @@
       State.currentLevel = levelNum;
       State.mode = "level1";
       State.paused = false;
+      State.levelElapsed = 0;
       State.syncTolerance = levelNum === 2 ? 0.09 : 0.14;
+      ProgressSystem.recordAttempt();
       this.reset();
 
       const titleEl = document.querySelector(".hud-title");
@@ -1887,6 +1980,7 @@
     complete() {
       State.mode = "complete";
       State.level2Unlocked = true;
+      ProgressSystem.recordWin(State.currentLevel, State.levelElapsed);
       ParticleSystem.burst(State.player.x, State.player.y, "#5eead4", 16);
       SoundFX.play("win");
       const replayBtn = document.getElementById("replayLevelBtn");
@@ -2154,6 +2248,7 @@
         }
       });
 
+      document.getElementById("clearProgressBtn")?.addEventListener("click", () => ProgressSystem.clear());
       document.getElementById("muteBtn")?.addEventListener("click", () => SoundFX.toggleMute());
       document.getElementById("pauseBtn")?.addEventListener("click", () => Level1System.togglePause());
       document.getElementById("resumeGameBtn")?.addEventListener("click", () => Level1System.togglePause());
@@ -2189,6 +2284,9 @@
     // Pause all simulation (gears, pendulum, platforms, player, hazards) when paused or on end overlays
     if (!State.paused && State.mode !== "complete" && State.mode !== "gameover") {
       State.elapsed += delta;
+      if (State.mode === "level1") {
+        State.levelElapsed += delta;
+      }
       TempoShiftSystem.update(delta);
       NodeController.update(delta);
       PlatformSystem.update(delta);
@@ -2209,6 +2307,7 @@
     NodeController.init(CanvasManager.canvas);
     PlayerSystem.init();
     MenuUI.init();
+    ProgressSystem.load();
     State.rafId = window.requestAnimationFrame(frame);
   }
 
