@@ -743,6 +743,9 @@
         Level1System.render(ctx, state);
       }
       PlatformSystem.render(ctx, state);
+      if (state.currentLevel === 2 && state.mode !== "menu") {
+        SpringHazardSystem.render(ctx, state);
+      }
       PlayerSystem.render(ctx, state);
       this.drawGlassSheen(ctx, state);
     },
@@ -1539,7 +1542,128 @@
   };
 
   /* ------------------------------------------------------------------------
-   * Level 1: Introductory Puzzle Stage
+   * Level 2: Slipping Mainspring Hazards
+   * --------------------------------------------------------------------- */
+  const SpringHazardSystem = {
+    springs: [
+      { yOffset: -0.22, speed: 1.35, phase: 0, state: "idle", timer: 1.6, progress: 0, dir: 1 },
+      { yOffset: 0.18, speed: 1.75, phase: 2.4, state: "idle", timer: 2.8, progress: 1, dir: -1 },
+    ],
+
+    reset() {
+      this.springs[0].state = "idle";
+      this.springs[0].timer = 1.6;
+      this.springs[0].progress = 0;
+      this.springs[0].dir = 1;
+      this.springs[1].state = "idle";
+      this.springs[1].timer = 2.8;
+      this.springs[1].progress = 1;
+      this.springs[1].dir = -1;
+    },
+
+    getWorldBounds(spring, state) {
+      const span = state.dialRadius * 1.45;
+      const startX = state.centerX - span * 0.5;
+      const x = startX + spring.progress * span;
+      const y = state.centerY + spring.yOffset * state.dialRadius;
+      const radius = Math.max(13, state.dialRadius * 0.068);
+      return { x, y, radius, startX, endX: startX + span };
+    },
+
+    update(delta) {
+      if (State.currentLevel !== 2 || State.mode !== "level1") return;
+
+      const p = State.player;
+      this.springs.forEach((s) => {
+        s.phase += delta * 8;
+        s.timer -= delta;
+
+        if (s.state === "idle" && s.timer <= 0) {
+          s.state = "warning";
+          s.timer = 1.1; // Fair telegraph before slipping
+        } else if (s.state === "warning" && s.timer <= 0) {
+          s.state = "slipping";
+        } else if (s.state === "slipping") {
+          s.progress += s.dir * s.speed * delta;
+          if (s.progress >= 1 || s.progress <= 0) {
+            s.progress = Math.max(0, Math.min(1, s.progress));
+            s.dir *= -1;
+            s.state = "idle";
+            s.timer = 1.4 + Math.random() * 0.8;
+          }
+
+          // Check player collision with active slipping coil
+          const b = this.getWorldBounds(s, State);
+          if (p.initialized && Math.hypot(p.x - b.x, p.y - b.y) < p.radius + b.radius * 0.82) {
+            Level1System.gameOver();
+          }
+        }
+      });
+    },
+
+    render(ctx, state) {
+      this.springs.forEach((s) => {
+        const b = this.getWorldBounds(s, state);
+
+        // Warning telegraph track
+        if (s.state === "warning" || s.state === "slipping") {
+          const pulse = 0.5 + 0.5 * Math.sin(state.elapsed * 14);
+          ctx.save();
+          ctx.strokeStyle =
+            s.state === "warning"
+              ? `rgba(245, 158, 11, ${0.35 + pulse * 0.45})`
+              : "rgba(239, 68, 68, 0.45)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.moveTo(b.startX, b.y);
+          ctx.lineTo(b.endX, b.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Animated mainspring coil
+        ctx.save();
+        ctx.translate(b.x, b.y);
+
+        // Danger aura
+        if (s.state === "slipping") {
+          ctx.beginPath();
+          ctx.arc(0, 0, b.radius * 1.4, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(239, 68, 68, 0.25)";
+          ctx.fill();
+        }
+
+        // Spiral spring coil
+        ctx.strokeStyle = s.state === "slipping" ? "#fca5a5" : CONFIG.palette.copper;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        const turns = 2.6;
+        const steps = 28;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const ang = t * Math.PI * 2 * turns + s.phase * (s.state === "slipping" ? 1 : 0.2);
+          const r = b.radius * (0.22 + 0.78 * t);
+          const px = Math.cos(ang) * r;
+          const py = Math.sin(ang) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        // Center rivet
+        ctx.beginPath();
+        ctx.arc(0, 0, b.radius * 0.26, 0, Math.PI * 2);
+        ctx.fillStyle = s.state === "warning" ? "#fbbf24" : "#ef4444";
+        ctx.fill();
+
+        ctx.restore();
+      });
+    },
+  };
+
+  /* ------------------------------------------------------------------------
+   * Level 1 & 2: Playable Puzzle Stages
    * --------------------------------------------------------------------- */
   const Level1System = {
     getDangerZoneY(state) {
@@ -1602,6 +1726,7 @@
       State.nodes[3].targetPos = 0.88;
       State.selectedNodeIndex = 0;
       State.cadenceSynced = false;
+      SpringHazardSystem.reset();
       const rects = PlatformSystem.getRects(State);
       if (rects.length > 0) {
         PlayerSystem.spawnOnPlatform(rects[0]);
@@ -1806,6 +1931,7 @@
       NodeController.update(delta);
       PlatformSystem.update(delta);
       PlayerSystem.update(delta);
+      SpringHazardSystem.update(delta);
       SoundFX.updateAmbient(delta);
     }
     ThemeRenderer.render(CanvasManager.ctx, State);
