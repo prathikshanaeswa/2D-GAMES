@@ -79,9 +79,10 @@
     },
     playerKeys: { left: false, right: false, jump: false },
     // Level 1 state
-    mode: "menu", // "menu" | "level1" | "complete"
+    mode: "menu", // "menu" | "level1" | "complete" | "gameover"
     cadenceSynced: false,
     syncTolerance: 0.14,
+    level2Unlocked: false,
   };
 
   /* ------------------------------------------------------------------------
@@ -1481,6 +1482,7 @@
 
     complete() {
       State.mode = "complete";
+      State.level2Unlocked = true;
       SoundFX.play("win");
       document.getElementById("levelCompleteOverlay")?.classList.remove("hidden");
     },
@@ -1579,23 +1581,73 @@
   };
 
   /* ------------------------------------------------------------------------
+   * Level Selection UI
+   * --------------------------------------------------------------------- */
+  const LevelSelectUI = {
+    open() {
+      this.refresh();
+      document.getElementById("menuOverlay")?.classList.add("hidden");
+      document.getElementById("levelSelectOverlay")?.classList.remove("hidden");
+    },
+
+    close() {
+      document.getElementById("levelSelectOverlay")?.classList.add("hidden");
+      document.getElementById("menuOverlay")?.classList.remove("hidden");
+    },
+
+    refresh() {
+      const card2 = document.getElementById("level2Card");
+      const badge2 = document.getElementById("level2StatusBadge");
+      const play2 = document.getElementById("playLevel2Btn");
+      if (!card2 || !badge2 || !play2) return;
+
+      if (State.level2Unlocked) {
+        card2.classList.remove("locked");
+        badge2.textContent = "Unlocked";
+        badge2.classList.remove("locked");
+        badge2.classList.add("unlocked");
+        play2.disabled = false;
+        play2.textContent = "Play";
+        play2.classList.remove("btn-secondary");
+        play2.classList.add("btn-primary");
+      } else {
+        card2.classList.add("locked");
+        badge2.textContent = "Locked";
+        badge2.classList.remove("unlocked");
+        badge2.classList.add("locked");
+        play2.disabled = true;
+        play2.textContent = "Locked";
+      }
+    },
+  };
+
+  /* ------------------------------------------------------------------------
    * Main Menu & Level 1 UI Wiring
    * --------------------------------------------------------------------- */
   const MenuUI = {
     init() {
       const startBtn = document.getElementById("startGameBtn");
       const levelBtn = document.getElementById("levelSelectBtn");
-      const statusEl = document.getElementById("menuStatus");
 
       if (startBtn) {
         startBtn.addEventListener("click", () => Level1System.start());
       }
 
-      if (levelBtn && statusEl) {
-        levelBtn.addEventListener("click", () => {
-          statusEl.textContent = "Level 1: First Tick is ready — click Start Game to play.";
-        });
+      if (levelBtn) {
+        levelBtn.addEventListener("click", () => LevelSelectUI.open());
       }
+
+      document.getElementById("levelSelectBackBtn")?.addEventListener("click", () => LevelSelectUI.close());
+      document.getElementById("playLevel1Btn")?.addEventListener("click", () => {
+        document.getElementById("levelSelectOverlay")?.classList.add("hidden");
+        Level1System.start();
+      });
+      document.getElementById("playLevel2Btn")?.addEventListener("click", () => {
+        if (State.level2Unlocked) {
+          document.getElementById("levelSelectOverlay")?.classList.add("hidden");
+          Level1System.start();
+        }
+      });
 
       document.getElementById("muteBtn")?.addEventListener("click", () => SoundFX.toggleMute());
       document.getElementById("resetLevelBtn")?.addEventListener("click", () => Level1System.reset());

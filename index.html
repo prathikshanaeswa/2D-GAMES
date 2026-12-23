@@ -40,6 +40,38 @@
       <p id="menuStatus" class="menu-status" aria-live="polite"></p>
     </main>
 
+    <!-- Level Selection Overlay -->
+    <section id="levelSelectOverlay" class="complete-overlay hidden" aria-label="Level Selection">
+      <div class="level-select-panel">
+        <p class="complete-kicker">Chronometer Stages</p>
+        <h2 class="complete-title">Level Selection</h2>
+
+        <div class="level-cards">
+          <article class="level-card" id="level1Card">
+            <div class="level-card-top">
+              <span class="level-number">Level 1</span>
+              <span class="level-badge unlocked">Unlocked</span>
+            </div>
+            <h3 class="level-name">First Tick</h3>
+            <p class="level-meta">Difficulty: Easy</p>
+            <button type="button" id="playLevel1Btn" class="btn btn-primary level-play-btn">Play</button>
+          </article>
+
+          <article class="level-card locked" id="level2Card">
+            <div class="level-card-top">
+              <span class="level-number">Level 2</span>
+              <span id="level2StatusBadge" class="level-badge locked">Locked</span>
+            </div>
+            <h3 class="level-name">Twin Escapement</h3>
+            <p class="level-meta">Difficulty: Medium</p>
+            <button type="button" id="playLevel2Btn" class="btn btn-secondary level-play-btn" disabled>Locked</button>
+          </article>
+        </div>
+
+        <button type="button" id="levelSelectBackBtn" class="btn btn-secondary level-back-btn">Back</button>
+      </div>
+    </section>
+
     <!-- Level 1 HUD Overlay -->
     <section id="levelHud" class="level-hud hidden" aria-label="Level 1 HUD">
       <div class="hud-left">
