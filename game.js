@@ -78,7 +78,8 @@
       initialized: false,
     },
     playerKeys: { left: false, right: false, jump: false },
-    // Level 1 state
+    // Level state
+    currentLevel: 1, // 1 | 2
     mode: "menu", // "menu" | "level1" | "complete" | "gameover"
     cadenceSynced: false,
     syncTolerance: 0.14,
@@ -91,17 +92,34 @@
   const PlatformSystem = {
     getRects(state) {
       const { centerX, centerY, dialRadius } = state;
-      const railHalfHeight = dialRadius * 0.44;
-      const railOffsetX = dialRadius * 1.24;
-      const platformW = Math.max(54, dialRadius * 0.3);
+      const isL2 = state.currentLevel === 2;
+      const railHalfHeight = dialRadius * (isL2 ? 0.5 : 0.44);
+      const railOffsetX = dialRadius * (isL2 ? 1.32 : 1.24);
+      const platformW = Math.max(46, dialRadius * (isL2 ? 0.24 : 0.3));
       const platformH = Math.max(14, dialRadius * 0.082);
       const maxOffsetX = state.width * 0.5 - platformW * 0.72;
       const offsetX = Math.min(railOffsetX, Math.max(dialRadius * 0.72, maxOffsetX));
 
-      return state.platforms.map((platform, index) => {
-        const side = index === 0 ? -1 : 1;
+      const activePlatforms = isL2
+        ? [
+            ...state.platforms,
+            {
+              id: "C",
+              color: "#f59e0b",
+              rim: "#fde68a",
+              pattern: "SWING",
+              freq: (state.platforms[0].freq + state.platforms[1].freq) * 0.55,
+              offset: Math.sin(state.elapsed * 2.2),
+              prevOffset: Math.sin((state.elapsed - 0.016) * 2.2),
+              direction: Math.cos(state.elapsed * 2.2) >= 0 ? 1 : -1,
+            },
+          ]
+        : state.platforms;
+
+      return activePlatforms.map((platform, index) => {
+        const side = index === 0 ? -1 : index === 1 ? 1 : 0;
         const rx = centerX + side * offsetX;
-        const ry = centerY;
+        const ry = index === 2 ? centerY - dialRadius * 0.1 : centerY;
         const travel = railHalfHeight - platformH * 0.9;
         const py = ry - platform.offset * travel;
         const prevPy = ry - platform.prevOffset * travel;
@@ -688,6 +706,9 @@
       this.drawCaseShadowAndRings(ctx, state);
       this.drawCrownAndBow(ctx, state);
       this.drawAmbientGears(ctx, state);
+      if (state.currentLevel === 2 && state.mode !== "menu") {
+        this.drawLevel2Interior(ctx, state);
+      }
       this.drawPendulumSilhouette(ctx, state);
       this.drawPocketwatchDial(ctx, state);
       this.drawMechanicalDetails(ctx, state);
@@ -711,9 +732,9 @@
         centerY,
         maxR
       );
-      gradient.addColorStop(0, "#2f2014");
-      gradient.addColorStop(0.32, CONFIG.palette.enamelCenter);
-      gradient.addColorStop(0.68, CONFIG.palette.enamelMid);
+      gradient.addColorStop(0, state.currentLevel === 2 ? "#21140b" : "#2f2014");
+      gradient.addColorStop(0.32, state.currentLevel === 2 ? "#160d07" : CONFIG.palette.enamelCenter);
+      gradient.addColorStop(0.68, state.currentLevel === 2 ? "#0d0804" : CONFIG.palette.enamelMid);
       gradient.addColorStop(1, CONFIG.palette.enamelEdge);
 
       ctx.fillStyle = gradient;
@@ -988,6 +1009,40 @@
       }
 
       ctx.restore();
+    },
+
+    drawLevel2Interior(ctx, state) {
+      const { centerX, centerY, dialRadius, elapsed } = state;
+
+      // Interconnected puzzle rings
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      [0.42, 0.66, 0.84].forEach((scale, idx) => {
+        ctx.save();
+        ctx.rotate(elapsed * (idx % 2 === 0 ? 0.08 : -0.06));
+        ctx.beginPath();
+        ctx.arc(0, 0, dialRadius * scale, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(180, 125, 58, 0.24)";
+        ctx.lineWidth = idx === 1 ? 2.2 : 1.2;
+        ctx.setLineDash(idx === 1 ? [10, 8] : [4, 6]);
+        ctx.stroke();
+        ctx.restore();
+      });
+      ctx.restore();
+
+      // Extra interconnected bronze & gold gears
+      this.drawGear(ctx, centerX, centerY, dialRadius * 0.28, 12, elapsed * 0.16, {
+        alpha: 0.26,
+        tone: "bronze",
+      });
+      this.drawGear(ctx, centerX - dialRadius * 0.34, centerY + dialRadius * 0.18, dialRadius * 0.17, 10, -elapsed * 0.26, {
+        alpha: 0.3,
+        tone: "brass",
+      });
+      this.drawGear(ctx, centerX + dialRadius * 0.34, centerY - dialRadius * 0.18, dialRadius * 0.17, 10, -elapsed * 0.26, {
+        alpha: 0.3,
+        tone: "brass",
+      });
     },
 
     drawAmbientGears(ctx, state) {
@@ -1458,9 +1513,24 @@
       };
     },
 
-    start() {
+    start(levelNum = 1) {
+      State.currentLevel = levelNum;
       State.mode = "level1";
+      State.syncTolerance = levelNum === 2 ? 0.09 : 0.14;
       this.reset();
+
+      const titleEl = document.querySelector(".hud-title");
+      const instEl = document.querySelector(".hud-instructions");
+      if (titleEl) {
+        titleEl.textContent = levelNum === 2 ? "Level 2: Twin Escapement" : "Level 1: First Tick";
+      }
+      if (instEl) {
+        instEl.textContent =
+          levelNum === 2
+            ? "Cross the 3-platform escapement & match cadences tightly (drag nodes or A/D). Move: J/L • Jump: W/Space"
+            : "Match Platform A & B cadences (drag nodes or A/D) to unlock the exit. Move: J/L • Jump: W/Space";
+      }
+
       document.getElementById("menuOverlay")?.classList.add("hidden");
       document.getElementById("levelHud")?.classList.remove("hidden");
       document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
@@ -1645,7 +1715,7 @@
       document.getElementById("playLevel2Btn")?.addEventListener("click", () => {
         if (State.level2Unlocked) {
           document.getElementById("levelSelectOverlay")?.classList.add("hidden");
-          Level1System.start();
+          Level1System.start(2);
         }
       });
 
