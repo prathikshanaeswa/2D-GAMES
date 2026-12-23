@@ -1792,12 +1792,34 @@
       State.mode = "complete";
       State.level2Unlocked = true;
       SoundFX.play("win");
+      const replayBtn = document.getElementById("replayLevelBtn");
+      const descEl = document.querySelector("#levelCompleteOverlay .complete-desc");
+      if (replayBtn) {
+        replayBtn.textContent = State.currentLevel === 2 ? "Replay Level 2" : "Replay Level 1";
+      }
+      if (descEl) {
+        descEl.textContent =
+          State.currentLevel === 2
+            ? "You mastered the Twin Escapement, evaded the mainsprings, and unlocked the brass exit."
+            : "You aligned the pendulum cadence and reached the brass exit door.";
+      }
       document.getElementById("levelCompleteOverlay")?.classList.remove("hidden");
     },
 
     gameOver() {
       State.mode = "gameover";
       SoundFX.play("lose");
+      const retryBtn = document.getElementById("retryLevelBtn");
+      const descEl = document.querySelector("#gameOverOverlay .complete-desc");
+      if (retryBtn) {
+        retryBtn.textContent = State.currentLevel === 2 ? "Replay Level 2" : "Replay";
+      }
+      if (descEl) {
+        descEl.textContent =
+          State.currentLevel === 2
+            ? "You were caught by a slipping mainspring or fell below the escapement mechanism."
+            : "You fell into the danger zone below the pocketwatch mechanism.";
+      }
       document.getElementById("gameOverOverlay")?.classList.remove("hidden");
     },
 
@@ -1967,9 +1989,9 @@
       document.getElementById("muteBtn")?.addEventListener("click", () => SoundFX.toggleMute());
       document.getElementById("resetLevelBtn")?.addEventListener("click", () => Level1System.reset());
       document.getElementById("backToMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
-      document.getElementById("replayLevelBtn")?.addEventListener("click", () => Level1System.start());
+      document.getElementById("replayLevelBtn")?.addEventListener("click", () => Level1System.start(State.currentLevel));
       document.getElementById("completeMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
-      document.getElementById("retryLevelBtn")?.addEventListener("click", () => Level1System.start());
+      document.getElementById("retryLevelBtn")?.addEventListener("click", () => Level1System.start(State.currentLevel));
       document.getElementById("gameOverMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
     },
   };
