@@ -353,6 +353,7 @@
             p.onPlatformIndex = i;
             p.squash = 0.22 + impact * 0.26;
             p.landingFlash = 1;
+            SoundFX.play("land");
             break;
           }
 
@@ -619,7 +620,11 @@
 
       const smooth = 1 - Math.exp(-14 * delta);
       State.nodes.forEach((node) => {
+        const prev = node.pos;
         node.pos += (node.targetPos - node.pos) * smooth;
+        if (Math.abs(node.pos - prev) > 0.0025) {
+          SoundFX.playSlide();
+        }
       });
     },
   };
@@ -1337,8 +1342,14 @@
    * --------------------------------------------------------------------- */
   const SoundFX = {
     ctx: null,
+    muted: false,
+    tickTimer: 0,
+    tickAlt: false,
+    gearTimer: 0,
+    lastSlideTime: 0,
 
     ensureContext() {
+      if (this.muted) return null;
       if (!this.ctx) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (AudioCtx) this.ctx = new AudioCtx();
@@ -1347,6 +1358,14 @@
         this.ctx.resume().catch(() => {});
       }
       return this.ctx;
+    },
+
+    toggleMute() {
+      this.muted = !this.muted;
+      const btn = document.getElementById("muteBtn");
+      if (btn) {
+        btn.textContent = this.muted ? "Sound: Muted" : "Sound: On";
+      }
     },
 
     tone(freq, duration, type = "sine", gainVal = 0.08, delay = 0) {
@@ -1366,9 +1385,35 @@
       osc.stop(now + duration + 0.02);
     },
 
+    playSlide() {
+      const now = performance.now();
+      if (now - this.lastSlideTime < 90) return;
+      this.lastSlideTime = now;
+      this.tone(420, 0.045, "triangle", 0.022);
+    },
+
+    updateAmbient(delta) {
+      if (this.muted || State.mode !== "level1") return;
+      this.tickTimer += delta;
+      if (this.tickTimer >= 1.0) {
+        this.tickTimer -= 1.0;
+        this.tickAlt = !this.tickAlt;
+        this.tone(this.tickAlt ? 880 : 740, 0.035, "square", 0.016);
+      }
+
+      this.gearTimer += delta;
+      if (this.gearTimer >= 0.45) {
+        this.gearTimer -= 0.45;
+        this.tone(140, 0.06, "triangle", 0.012);
+      }
+    },
+
     play(name) {
+      if (this.muted) return;
       if (name === "jump") {
         this.tone(320, 0.12, "triangle", 0.06);
+      } else if (name === "land") {
+        this.tone(150, 0.09, "sine", 0.055);
       } else if (name === "unlock") {
         this.tone(523.25, 0.18, "sine", 0.07, 0);
         this.tone(659.25, 0.24, "sine", 0.07, 0.09);
@@ -1552,6 +1597,7 @@
         });
       }
 
+      document.getElementById("muteBtn")?.addEventListener("click", () => SoundFX.toggleMute());
       document.getElementById("resetLevelBtn")?.addEventListener("click", () => Level1System.reset());
       document.getElementById("backToMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
       document.getElementById("replayLevelBtn")?.addEventListener("click", () => Level1System.start());
@@ -1579,6 +1625,7 @@
       NodeController.update(delta);
       PlatformSystem.update(delta);
       PlayerSystem.update(delta);
+      SoundFX.updateAmbient(delta);
     }
     ThemeRenderer.render(CanvasManager.ctx, State);
     State.rafId = window.requestAnimationFrame(frame);
