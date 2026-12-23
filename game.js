@@ -85,6 +85,7 @@
     // Level state
     currentLevel: 1, // 1 | 2
     mode: "menu", // "menu" | "level1" | "complete" | "gameover"
+    paused: false,
     cadenceSynced: false,
     syncedCount: 0,
     syncTolerance: 0.14,
@@ -1747,6 +1748,7 @@
     start(levelNum = 1) {
       State.currentLevel = levelNum;
       State.mode = "level1";
+      State.paused = false;
       State.syncTolerance = levelNum === 2 ? 0.09 : 0.14;
       this.reset();
 
@@ -1758,14 +1760,23 @@
       if (instEl) {
         instEl.textContent =
           levelNum === 2
-            ? "Cross the 3-platform escapement & match cadences tightly (drag nodes or A/D). Move: J/L • Jump: W/Space"
-            : "Match Platform A & B cadences (drag nodes or A/D) to unlock the exit. Move: J/L • Jump: W/Space";
+            ? "Nodes: Drag / 1-4 / A,D • Move: J/L • Jump: W/Space"
+            : "Nodes: Drag / 1-2 / A,D • Move: J/L • Jump: W/Space";
       }
 
       document.getElementById("menuOverlay")?.classList.add("hidden");
       document.getElementById("levelHud")?.classList.remove("hidden");
       document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
       document.getElementById("gameOverOverlay")?.classList.add("hidden");
+      document.getElementById("pauseOverlay")?.classList.add("hidden");
+    },
+
+    togglePause() {
+      if (State.mode !== "level1") return;
+      State.paused = !State.paused;
+      const pauseBtn = document.getElementById("pauseBtn");
+      if (pauseBtn) pauseBtn.textContent = State.paused ? "Resume" : "Pause";
+      document.getElementById("pauseOverlay")?.classList.toggle("hidden", !State.paused);
     },
 
     reset() {
@@ -1825,14 +1836,51 @@
 
     backToMenu() {
       State.mode = "menu";
+      State.paused = false;
       document.getElementById("levelHud")?.classList.add("hidden");
       document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
       document.getElementById("gameOverOverlay")?.classList.add("hidden");
+      document.getElementById("pauseOverlay")?.classList.add("hidden");
       document.getElementById("menuOverlay")?.classList.remove("hidden");
     },
 
     updateHUD() {
       const badge = document.getElementById("syncBadge");
+      const statusEl = document.getElementById("playerStatusBadge");
+      const cadenceEl = document.getElementById("cadenceReadout");
+      const hazardEl = document.getElementById("hazardWarningBadge");
+
+      if (statusEl) {
+        statusEl.textContent = State.player.grounded ? "Status: Grounded" : "Status: Airborne";
+      }
+
+      if (cadenceEl) {
+        const count = State.currentLevel === 2 ? 4 : 2;
+        cadenceEl.textContent = State.platforms
+          .slice(0, count)
+          .map((p) => `${p.id}: ${p.freq.toFixed(2)}Hz (${Math.round(p.freq * 60)} BPM)`)
+          .join(" • ");
+      }
+
+      if (hazardEl) {
+        if (State.currentLevel === 2) {
+          hazardEl.classList.remove("hidden", "warning", "danger");
+          const hasSlip = SpringHazardSystem.springs.some((s) => s.state === "slipping");
+          const hasWarn = SpringHazardSystem.springs.some((s) => s.state === "warning");
+          if (hasSlip) {
+            hazardEl.textContent = "Spring Active!";
+            hazardEl.classList.add("danger");
+          } else if (hasWarn) {
+            hazardEl.textContent = "Spring Warning!";
+            hazardEl.classList.add("warning");
+          } else {
+            hazardEl.textContent = "Springs: Safe";
+          }
+        } else {
+          hazardEl.classList.add("hidden");
+        }
+      }
+
       if (!badge) return;
       const tempoPrefix =
         State.currentLevel === 2
@@ -1987,7 +2035,11 @@
       });
 
       document.getElementById("muteBtn")?.addEventListener("click", () => SoundFX.toggleMute());
-      document.getElementById("resetLevelBtn")?.addEventListener("click", () => Level1System.reset());
+      document.getElementById("pauseBtn")?.addEventListener("click", () => Level1System.togglePause());
+      document.getElementById("resumeGameBtn")?.addEventListener("click", () => Level1System.togglePause());
+      document.getElementById("pauseRestartBtn")?.addEventListener("click", () => Level1System.start(State.currentLevel));
+      document.getElementById("pauseMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
+      document.getElementById("resetLevelBtn")?.addEventListener("click", () => Level1System.start(State.currentLevel));
       document.getElementById("backToMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
       document.getElementById("replayLevelBtn")?.addEventListener("click", () => Level1System.start(State.currentLevel));
       document.getElementById("completeMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
@@ -2009,8 +2061,8 @@
     State.lastTimestamp = timestamp;
     State.elapsed += delta;
 
-    // Pause gameplay updates when Victory or Game Over overlay is active
-    if (State.mode !== "complete" && State.mode !== "gameover") {
+    // Pause gameplay updates when paused or when Victory / Game Over overlay is active
+    if (!State.paused && State.mode !== "complete" && State.mode !== "gameover") {
       TempoShiftSystem.update(delta);
       NodeController.update(delta);
       PlatformSystem.update(delta);

@@ -73,19 +73,39 @@
       </div>
     </section>
 
-    <!-- Level 1 HUD Overlay -->
-    <section id="levelHud" class="level-hud hidden" aria-label="Level 1 HUD">
+    <!-- Level HUD Overlay -->
+    <section id="levelHud" class="level-hud hidden" aria-label="Level HUD">
       <div class="hud-left">
-        <h2 class="hud-title">Level 1: First Tick</h2>
+        <div class="hud-title-row">
+          <h2 class="hud-title">Level 1: First Tick</h2>
+          <span id="playerStatusBadge" class="hud-chip">Status: Grounded</span>
+          <span id="hazardWarningBadge" class="hud-chip hazard-badge hidden">Springs: Safe</span>
+        </div>
+        <p id="cadenceReadout" class="hud-telemetry">A: 0.50 Hz (30 BPM) &bull; B: 0.65 Hz (39 BPM)</p>
         <p class="hud-instructions">
-          Match Platform A &amp; B cadences (drag nodes or A/D) to unlock the exit. Move: J/L &bull; Jump: W/Space
+          Nodes: Drag / 1-4 / A,D &bull; Move: J/L &bull; Jump: W/Space
         </p>
       </div>
       <div class="hud-right">
         <span id="syncBadge" class="sync-badge">Sync: Adjusting</span>
         <button type="button" id="muteBtn" class="hud-btn">Sound: On</button>
-        <button type="button" id="resetLevelBtn" class="hud-btn">Reset</button>
+        <button type="button" id="pauseBtn" class="hud-btn">Pause</button>
+        <button type="button" id="resetLevelBtn" class="hud-btn">Restart</button>
         <button type="button" id="backToMenuBtn" class="hud-btn">Menu</button>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section id="pauseOverlay" class="complete-overlay hidden" aria-label="Game Paused">
+      <div class="complete-card">
+        <p class="complete-kicker">Escapement Halted</p>
+        <h2 class="complete-title">Paused</h2>
+        <p class="complete-desc">Take a breath while the pocketwatch mechanism rests.</p>
+        <div class="complete-actions">
+          <button type="button" id="resumeGameBtn" class="btn btn-primary">Resume</button>
+          <button type="button" id="pauseRestartBtn" class="btn btn-secondary">Restart</button>
+          <button type="button" id="pauseMenuBtn" class="btn btn-secondary">Main Menu</button>
+        </div>
       </div>
     </section>
 
