@@ -312,6 +312,7 @@
         p.grounded = false;
         p.onPlatformIndex = -1;
         p.squash = 0.25;
+        SoundFX.play("jump");
       }
 
       const prevX = p.x;
@@ -370,15 +371,25 @@
         }
       }
 
-      // Respawn if player falls off bottom of viewport
-      if (p.y - p.radius > State.height + 60) {
+      // Danger zone lose condition in Level 1; safety respawn outside Level 1
+      const dangerY = Level1System.getDangerZoneY(State);
+      if (State.mode === "level1") {
+        if (p.y + p.radius >= dangerY) {
+          Level1System.gameOver();
+          return;
+        }
+      } else if (p.y - p.radius > State.height + 60) {
         this.spawnOnPlatform(rects[0]);
       }
 
       // Level 1 cadence matching & exit door check
       if (State.mode === "level1") {
+        const wasSynced = State.cadenceSynced;
         const diff = Math.abs(State.platforms[0].freq - State.platforms[1].freq);
         State.cadenceSynced = diff <= State.syncTolerance;
+        if (State.cadenceSynced && !wasSynced) {
+          SoundFX.play("unlock");
+        }
         Level1System.updateHUD();
 
         const exit = Level1System.getExitDoor(State);
@@ -1322,9 +1333,63 @@
   };
 
   /* ------------------------------------------------------------------------
+   * Web Audio Sound Feedback
+   * --------------------------------------------------------------------- */
+  const SoundFX = {
+    ctx: null,
+
+    ensureContext() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) this.ctx = new AudioCtx();
+      }
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    },
+
+    tone(freq, duration, type = "sine", gainVal = 0.08, delay = 0) {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    },
+
+    play(name) {
+      if (name === "jump") {
+        this.tone(320, 0.12, "triangle", 0.06);
+      } else if (name === "unlock") {
+        this.tone(523.25, 0.18, "sine", 0.07, 0);
+        this.tone(659.25, 0.24, "sine", 0.07, 0.09);
+      } else if (name === "win") {
+        this.tone(523.25, 0.18, "triangle", 0.08, 0);
+        this.tone(659.25, 0.18, "triangle", 0.08, 0.1);
+        this.tone(783.99, 0.34, "triangle", 0.09, 0.2);
+      } else if (name === "lose") {
+        this.tone(240, 0.22, "sawtooth", 0.05, 0);
+        this.tone(165, 0.32, "sawtooth", 0.05, 0.14);
+      }
+    },
+  };
+
+  /* ------------------------------------------------------------------------
    * Level 1: Introductory Puzzle Stage
    * --------------------------------------------------------------------- */
   const Level1System = {
+    getDangerZoneY(state) {
+      return state.height - 28;
+    },
     getStartPad(state) {
       const rects = PlatformSystem.getRects(state);
       const leftPlat = rects[0];
@@ -1353,6 +1418,7 @@
       document.getElementById("menuOverlay")?.classList.add("hidden");
       document.getElementById("levelHud")?.classList.remove("hidden");
       document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
+      document.getElementById("gameOverOverlay")?.classList.add("hidden");
     },
 
     reset() {
@@ -1370,13 +1436,21 @@
 
     complete() {
       State.mode = "complete";
+      SoundFX.play("win");
       document.getElementById("levelCompleteOverlay")?.classList.remove("hidden");
+    },
+
+    gameOver() {
+      State.mode = "gameover";
+      SoundFX.play("lose");
+      document.getElementById("gameOverOverlay")?.classList.remove("hidden");
     },
 
     backToMenu() {
       State.mode = "menu";
       document.getElementById("levelHud")?.classList.add("hidden");
       document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
+      document.getElementById("gameOverOverlay")?.classList.add("hidden");
       document.getElementById("menuOverlay")?.classList.remove("hidden");
     },
 
@@ -1440,6 +1514,22 @@
       ctx.textBaseline = "middle";
       ctx.fillText(unlocked ? "EXIT" : "LOCKED", exit.x, exit.y - exit.height * 0.42);
       ctx.restore();
+
+      // Danger zone indicator along the bottom
+      const dangerY = this.getDangerZoneY(state);
+      ctx.save();
+      const dzGrad = ctx.createLinearGradient(0, dangerY, 0, state.height);
+      dzGrad.addColorStop(0, "rgba(217, 95, 67, 0.25)");
+      dzGrad.addColorStop(1, "rgba(120, 32, 18, 0.75)");
+      ctx.fillStyle = dzGrad;
+      ctx.fillRect(0, dangerY, state.width, state.height - dangerY);
+      ctx.strokeStyle = "rgba(245, 158, 122, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, dangerY);
+      ctx.lineTo(state.width, dangerY);
+      ctx.stroke();
+      ctx.restore();
     },
   };
 
@@ -1466,6 +1556,8 @@
       document.getElementById("backToMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
       document.getElementById("replayLevelBtn")?.addEventListener("click", () => Level1System.start());
       document.getElementById("completeMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
+      document.getElementById("retryLevelBtn")?.addEventListener("click", () => Level1System.start());
+      document.getElementById("gameOverMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
     },
   };
 
@@ -1482,9 +1574,12 @@
     State.lastTimestamp = timestamp;
     State.elapsed += delta;
 
-    NodeController.update(delta);
-    PlatformSystem.update(delta);
-    PlayerSystem.update(delta);
+    // Pause gameplay updates when Victory or Game Over overlay is active
+    if (State.mode !== "complete" && State.mode !== "gameover") {
+      NodeController.update(delta);
+      PlatformSystem.update(delta);
+      PlayerSystem.update(delta);
+    }
     ThemeRenderer.render(CanvasManager.ctx, State);
     State.rafId = window.requestAnimationFrame(frame);
   }
