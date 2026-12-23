@@ -342,6 +342,7 @@
         p.grounded = false;
         p.onPlatformIndex = -1;
         p.squash = 0.25;
+        ParticleSystem.burst(p.x, p.y + p.radius, "#f4dc9e", 6);
         SoundFX.play("jump");
       }
 
@@ -383,6 +384,7 @@
             p.onPlatformIndex = i;
             p.squash = 0.22 + impact * 0.26;
             p.landingFlash = 1;
+            ParticleSystem.burst(p.x, p.y + p.radius, "#fff3cf", 8);
             SoundFX.play("land");
             break;
           }
@@ -764,6 +766,7 @@
         SpringHazardSystem.render(ctx, state);
       }
       PlayerSystem.render(ctx, state);
+      ParticleSystem.render(ctx);
       this.drawGlassSheen(ctx, state);
     },
 
@@ -1275,9 +1278,10 @@
         ctx.fill();
         ctx.stroke();
 
-        // Outer halo glow
+        // Outer halo glow (pulsing brighter on active/selected node)
+        const pulseGlow = isSelected ? 1.35 + Math.sin(state.elapsed * 5) * 0.12 : isDragging ? 1.38 : 1.18;
         ctx.beginPath();
-        ctx.arc(0, 0, nodeR * (isDragging ? 1.38 : 1.18), 0, Math.PI * 2);
+        ctx.arc(0, 0, nodeR * pulseGlow, 0, Math.PI * 2);
         ctx.fillStyle = node.glow;
         ctx.fill();
 
@@ -1463,6 +1467,67 @@
         dialRadius * 2,
         dialRadius * 2
       );
+      ctx.restore();
+    },
+  };
+
+  /* ------------------------------------------------------------------------
+   * Lightweight Particle System (Sparks, Jump & Landing Dust)
+   * --------------------------------------------------------------------- */
+  const ParticleSystem = {
+    items: [],
+    gearSparkTimer: 0,
+
+    burst(x, y, color, count = 6) {
+      for (let i = 0; i < count; i++) {
+        if (this.items.length >= 60) this.items.shift();
+        const angle = -Math.PI * Math.random();
+        const speed = 40 + Math.random() * 90;
+        this.items.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 20,
+          life: 0.35 + Math.random() * 0.25,
+          maxLife: 0.6,
+          size: 1.8 + Math.random() * 2,
+          color,
+        });
+      }
+    },
+
+    update(delta) {
+      this.gearSparkTimer += delta;
+      if (this.gearSparkTimer >= 0.35 && State.dialRadius > 0) {
+        this.gearSparkTimer = 0;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const sx = State.centerX + side * State.dialRadius * 0.56;
+        const sy = State.centerY + (Math.random() - 0.5) * State.dialRadius * 0.7;
+        this.burst(sx, sy, "#fbbf24", 2);
+      }
+
+      for (let i = this.items.length - 1; i >= 0; i--) {
+        const pt = this.items[i];
+        pt.x += pt.vx * delta;
+        pt.y += pt.vy * delta;
+        pt.vy += 180 * delta;
+        pt.life -= delta;
+        if (pt.life <= 0) {
+          this.items.splice(i, 1);
+        }
+      }
+    },
+
+    render(ctx) {
+      if (this.items.length === 0) return;
+      ctx.save();
+      this.items.forEach((pt) => {
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+      });
       ctx.restore();
     },
   };
@@ -1684,11 +1749,17 @@
         ctx.save();
         ctx.translate(b.x, b.y);
 
-        // Danger aura
+        // Danger / warning aura
         if (s.state === "slipping") {
           ctx.beginPath();
+          ctx.arc(0, 0, b.radius * 1.45, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(239, 68, 68, 0.28)";
+          ctx.fill();
+        } else if (s.state === "warning") {
+          const warnPulse = 0.2 + 0.2 * Math.sin(state.elapsed * 14);
+          ctx.beginPath();
           ctx.arc(0, 0, b.radius * 1.4, 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(239, 68, 68, 0.25)";
+          ctx.fillStyle = `rgba(245, 158, 11, ${warnPulse})`;
           ctx.fill();
         }
 
@@ -2110,6 +2181,7 @@
       PlatformSystem.update(delta);
       PlayerSystem.update(delta);
       SpringHazardSystem.update(delta);
+      ParticleSystem.update(delta);
       SoundFX.updateAmbient(delta);
     }
     ThemeRenderer.render(CanvasManager.ctx, State);
