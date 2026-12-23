@@ -59,6 +59,317 @@
     hoveredNodeIndex: -1,
     draggingNodeIndex: -1,
     keysHeld: { left: false, right: false },
+    // Moving platforms driven by pendulum node positions
+    platforms: [
+      { id: "A", color: "#5eead4", rim: "#99f6e4", minFreq: 0.28, maxFreq: 1.0, freq: 0.5, phase: 0, offset: 0, prevOffset: 0, direction: 1 },
+      { id: "B", color: "#fbbf24", rim: "#fde68a", minFreq: 0.22, maxFreq: 0.9, freq: 0.65, phase: Math.PI, offset: 0, prevOffset: 0, direction: -1 },
+    ],
+    // Clockwork player state
+    player: {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 13,
+      grounded: false,
+      onPlatformIndex: -1,
+      squash: 0,
+      landingFlash: 0,
+      initialized: false,
+    },
+    playerKeys: { left: false, right: false, jump: false },
+  };
+
+  /* ------------------------------------------------------------------------
+   * Moving Platform System (Synced to Pendulum Nodes)
+   * --------------------------------------------------------------------- */
+  const PlatformSystem = {
+    getRects(state) {
+      const { centerX, centerY, dialRadius } = state;
+      const railHalfHeight = dialRadius * 0.44;
+      const railOffsetX = dialRadius * 1.24;
+      const platformW = Math.max(54, dialRadius * 0.3);
+      const platformH = Math.max(14, dialRadius * 0.082);
+      const maxOffsetX = state.width * 0.5 - platformW * 0.72;
+      const offsetX = Math.min(railOffsetX, Math.max(dialRadius * 0.72, maxOffsetX));
+
+      return state.platforms.map((platform, index) => {
+        const side = index === 0 ? -1 : 1;
+        const rx = centerX + side * offsetX;
+        const ry = centerY;
+        const travel = railHalfHeight - platformH * 0.9;
+        const py = ry - platform.offset * travel;
+        const prevPy = ry - platform.prevOffset * travel;
+
+        return {
+          index,
+          id: platform.id,
+          color: platform.color,
+          rim: platform.rim,
+          rx,
+          ry,
+          railHalfHeight,
+          x: rx - platformW * 0.5,
+          y: py - platformH * 0.5,
+          width: platformW,
+          height: platformH,
+          centerY: py,
+          prevTop: prevPy - platformH * 0.5,
+          side,
+          direction: platform.direction,
+        };
+      });
+    },
+
+    update(delta) {
+      State.platforms.forEach((platform, index) => {
+        const node = State.nodes[index];
+        const targetFreq = platform.minFreq + (platform.maxFreq - platform.minFreq) * node.pos;
+        platform.freq += (targetFreq - platform.freq) * (1 - Math.exp(-8 * delta));
+        platform.prevOffset = platform.offset;
+        platform.phase += delta * platform.freq * Math.PI * 2;
+        platform.offset = Math.sin(platform.phase);
+        if (Math.abs(platform.offset - platform.prevOffset) > 0.0001) {
+          platform.direction = platform.offset > platform.prevOffset ? 1 : -1;
+        }
+      });
+    },
+
+    render(ctx, state) {
+      const rects = this.getRects(state);
+      rects.forEach((rect) => {
+        const { rx, ry, railHalfHeight, width: w, height: h, centerY: py } = rect;
+        ctx.save();
+
+        // Guide rail
+        ctx.strokeStyle = "rgba(18, 12, 7, 0.85)";
+        ctx.lineWidth = 8;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(rx, ry - railHalfHeight);
+        ctx.lineTo(rx, ry + railHalfHeight);
+        ctx.stroke();
+
+        ctx.strokeStyle = `${rect.color}66`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // End stops
+        [ry - railHalfHeight, ry + railHalfHeight].forEach((ey) => {
+          ctx.beginPath();
+          ctx.arc(rx, ey, 5, 0, Math.PI * 2);
+          ctx.fillStyle = CONFIG.palette.brassMid;
+          ctx.fill();
+          ctx.strokeStyle = CONFIG.palette.brassLight;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        });
+
+        // Platform body
+        ctx.shadowColor = "rgba(0, 0, 0, 0.62)";
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 5;
+
+        const pGrad = ctx.createLinearGradient(rect.x, rect.y, rect.x, rect.y + h);
+        pGrad.addColorStop(0, "#fff2cf");
+        pGrad.addColorStop(0.3, CONFIG.palette.brassLight);
+        pGrad.addColorStop(0.75, CONFIG.palette.brassMid);
+        pGrad.addColorStop(1, CONFIG.palette.brassShadow);
+
+        ctx.beginPath();
+        ctx.roundRect(rect.x, rect.y, w, h, 5);
+        ctx.fillStyle = pGrad;
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = rect.rim;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Accent bar
+        ctx.fillStyle = rect.color;
+        ctx.beginPath();
+        ctx.roundRect(rx - w * 0.34, py - 2, w * 0.68, 4, 2);
+        ctx.fill();
+
+        ctx.restore();
+      });
+    },
+  };
+
+  /* ------------------------------------------------------------------------
+   * Player & Moving-Platform Collision System
+   * --------------------------------------------------------------------- */
+  const PlayerSystem = {
+    gravity: 980,
+    moveSpeed: 210,
+    jumpVelocity: -430,
+
+    init() {
+      window.addEventListener("keydown", (e) => this.onKeyDown(e));
+      window.addEventListener("keyup", (e) => this.onKeyUp(e));
+    },
+
+    onKeyDown(e) {
+      const key = e.key.toLowerCase();
+      if (key === "j") State.playerKeys.left = true;
+      if (key === "l") State.playerKeys.right = true;
+      if (key === "w" || e.code === "Space") State.playerKeys.jump = true;
+    },
+
+    onKeyUp(e) {
+      const key = e.key.toLowerCase();
+      if (key === "j") State.playerKeys.left = false;
+      if (key === "l") State.playerKeys.right = false;
+      if (key === "w" || e.code === "Space") State.playerKeys.jump = false;
+    },
+
+    spawnOnPlatform(rect) {
+      const p = State.player;
+      p.x = rect.rx;
+      p.y = rect.y - p.radius;
+      p.vx = 0;
+      p.vy = 0;
+      p.grounded = true;
+      p.onPlatformIndex = rect.index;
+      p.initialized = true;
+    },
+
+    update(delta) {
+      const p = State.player;
+      const rects = PlatformSystem.getRects(State);
+      if (rects.length === 0) return;
+
+      if (!p.initialized) {
+        this.spawnOnPlatform(rects[0]);
+        return;
+      }
+
+      // Decay feedback effects
+      p.squash = Math.max(0, p.squash - delta * 4.8);
+      p.landingFlash = Math.max(0, p.landingFlash - delta * 3.2);
+
+      // Horizontal movement (J/L so A/D & Arrows stay on pendulum nodes)
+      const moveDir = (State.playerKeys.right ? 1 : 0) - (State.playerKeys.left ? 1 : 0);
+      p.vx += (moveDir * this.moveSpeed - p.vx) * (1 - Math.exp(-14 * delta));
+
+      if (State.playerKeys.jump && p.grounded) {
+        p.vy = this.jumpVelocity;
+        p.grounded = false;
+        p.onPlatformIndex = -1;
+        p.squash = 0.25;
+      }
+
+      const prevX = p.x;
+      const prevBottom = p.y + p.radius;
+
+      p.x += p.vx * delta;
+      p.x = Math.max(p.radius, Math.min(State.width - p.radius, p.x));
+
+      if (p.grounded && p.onPlatformIndex !== -1) {
+        const plat = rects[p.onPlatformIndex];
+        const edgeTol = p.radius * 0.55;
+        if (p.x + edgeTol >= plat.x && p.x - edgeTol <= plat.x + plat.width) {
+          // Accurately ride the moving platform
+          p.y = plat.y - p.radius;
+          p.vy = 0;
+        } else {
+          p.grounded = false;
+          p.onPlatformIndex = -1;
+        }
+      }
+
+      if (!p.grounded) {
+        p.vy += this.gravity * delta;
+        p.y += p.vy * delta;
+        const currBottom = p.y + p.radius;
+
+        for (let i = 0; i < rects.length; i++) {
+          const plat = rects[i];
+          const edgeTol = p.radius * 0.5;
+          const withinX = p.x + edgeTol >= plat.x && p.x - edgeTol <= plat.x + plat.width;
+
+          // Swept top-surface collision (prevents falling through moving platforms)
+          if (p.vy >= 0 && withinX && prevBottom <= plat.prevTop + 10 && currBottom >= plat.y) {
+            const impact = Math.min(1, Math.abs(p.vy) / 500);
+            p.y = plat.y - p.radius;
+            p.vy = 0;
+            p.grounded = true;
+            p.onPlatformIndex = i;
+            p.squash = 0.22 + impact * 0.26;
+            p.landingFlash = 1;
+            break;
+          }
+
+          // Side-edge collision resolution
+          const overlapsY =
+            p.y + p.radius * 0.65 > plat.y && p.y - p.radius * 0.65 < plat.y + plat.height;
+          if (overlapsY) {
+            if (prevX + p.radius <= plat.x && p.x + p.radius > plat.x) {
+              p.x = plat.x - p.radius;
+              p.vx = 0;
+            } else if (prevX - p.radius >= plat.x + plat.width && p.x - p.radius < plat.x + plat.width) {
+              p.x = plat.x + plat.width + p.radius;
+              p.vx = 0;
+            }
+          }
+        }
+      }
+
+      // Respawn if player falls off bottom of viewport
+      if (p.y - p.radius > State.height + 60) {
+        this.spawnOnPlatform(rects[0]);
+      }
+    },
+
+    render(ctx, state) {
+      const p = state.player;
+      if (!p.initialized) return;
+
+      const scaleX = 1 + p.squash * 0.36;
+      const scaleY = 1 - p.squash * 0.28;
+
+      ctx.save();
+      ctx.translate(p.x, p.y + p.radius * (1 - scaleY));
+
+      if (p.landingFlash > 0.01) {
+        const ringR = p.radius * (1.2 + (1 - p.landingFlash) * 1.4);
+        ctx.save();
+        ctx.globalAlpha = p.landingFlash * 0.7;
+        ctx.strokeStyle = "#fff0c4";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, p.radius * 0.75, ringR, ringR * 0.32, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.scale(scaleX, scaleY);
+      ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 4;
+
+      const grad = ctx.createRadialGradient(-p.radius * 0.3, -p.radius * 0.3, p.radius * 0.12, 0, 0, p.radius);
+      grad.addColorStop(0, "#fffdf5");
+      grad.addColorStop(0.45, CONFIG.palette.brassLight);
+      grad.addColorStop(0.85, CONFIG.palette.brassMid);
+      grad.addColorStop(1, CONFIG.palette.brassShadow);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = p.grounded ? "#fff3cf" : "#99f6e4";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius * 0.42, 0, Math.PI * 2);
+      ctx.fillStyle = p.grounded ? "#fbbf24" : "#5eead4";
+      ctx.fill();
+
+      ctx.restore();
+    },
   };
 
   /* ------------------------------------------------------------------------
@@ -294,6 +605,8 @@
       this.drawPendulumSilhouette(ctx, state);
       this.drawPocketwatchDial(ctx, state);
       this.drawMechanicalDetails(ctx, state);
+      PlatformSystem.render(ctx, state);
+      PlayerSystem.render(ctx, state);
       this.drawGlassSheen(ctx, state);
     },
 
@@ -973,6 +1286,8 @@
     State.elapsed += delta;
 
     NodeController.update(delta);
+    PlatformSystem.update(delta);
+    PlayerSystem.update(delta);
     ThemeRenderer.render(CanvasManager.ctx, State);
     State.rafId = window.requestAnimationFrame(frame);
   }
@@ -983,6 +1298,7 @@
   function init() {
     CanvasManager.init(CONFIG.canvasId);
     NodeController.init(CanvasManager.canvas);
+    PlayerSystem.init();
     MenuUI.init();
     State.rafId = window.requestAnimationFrame(frame);
   }
