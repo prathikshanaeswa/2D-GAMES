@@ -1948,11 +1948,20 @@
       document.getElementById("levelCompleteOverlay")?.classList.add("hidden");
       document.getElementById("gameOverOverlay")?.classList.add("hidden");
       document.getElementById("pauseOverlay")?.classList.add("hidden");
+      const pauseBtn = document.getElementById("pauseBtn");
+      if (pauseBtn) pauseBtn.textContent = "Pause";
     },
 
     togglePause() {
       if (State.mode !== "level1") return;
       State.paused = !State.paused;
+      if (State.paused) {
+        State.playerKeys.left = false;
+        State.playerKeys.right = false;
+        State.playerKeys.jump = false;
+        State.keysHeld.left = false;
+        State.keysHeld.right = false;
+      }
       const pauseBtn = document.getElementById("pauseBtn");
       if (pauseBtn) pauseBtn.textContent = State.paused ? "Resume" : "Pause";
       document.getElementById("pauseOverlay")?.classList.toggle("hidden", !State.paused);
@@ -1969,6 +1978,11 @@
       State.nodes[3].targetPos = 0.88;
       State.selectedNodeIndex = 0;
       State.cadenceSynced = false;
+      State.playerKeys.left = false;
+      State.playerKeys.right = false;
+      State.playerKeys.jump = false;
+      State.keysHeld.left = false;
+      State.keysHeld.right = false;
       TempoShiftSystem.reset();
       SpringHazardSystem.reset();
       const rects = PlatformSystem.getRects(State);
@@ -1995,6 +2009,7 @@
             ? "You mastered the Twin Escapement, evaded the mainsprings, and unlocked the brass exit."
             : "You aligned the pendulum cadence and reached the brass exit door.";
       }
+      document.getElementById("touchControls")?.classList.add("hidden");
       document.getElementById("levelCompleteOverlay")?.classList.remove("hidden");
     },
 
@@ -2003,6 +2018,7 @@
       State.player.damageFlash = 1;
       ParticleSystem.burst(State.player.x, State.player.y, "#ef4444", 12);
       SoundFX.play("lose");
+      document.getElementById("touchControls")?.classList.add("hidden");
       const retryBtn = document.getElementById("retryLevelBtn");
       const descEl = document.querySelector("#gameOverOverlay .complete-desc");
       if (retryBtn) {
