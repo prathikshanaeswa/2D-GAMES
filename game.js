@@ -294,6 +294,7 @@
     },
 
     onKeyDown(e) {
+      if (State.paused) return;
       const key = e.key.toLowerCase();
       if (key === "j") State.playerKeys.left = true;
       if (key === "l") State.playerKeys.right = true;
@@ -583,6 +584,7 @@
     },
 
     onPointerDown(e) {
+      if (State.paused) return;
       const { x, y } = this.getPointerPos(e);
       const hit = this.hitTestNode(x, y);
       if (hit !== -1) {
@@ -594,6 +596,7 @@
     },
 
     onPointerMove(e) {
+      if (State.paused) return;
       const { x, y } = this.getPointerPos(e);
       if (State.draggingNodeIndex !== -1) {
         const metrics = PendulumGeometry.getMetrics(State);
@@ -618,6 +621,7 @@
     },
 
     onKeyDown(e) {
+      if (State.paused) return;
       const key = e.key.toLowerCase();
       const activeCount = State.currentLevel === 2 ? 4 : 2;
       if (key === "1") State.selectedNodeIndex = 0;
@@ -2040,6 +2044,12 @@
       document.getElementById("pauseRestartBtn")?.addEventListener("click", () => Level1System.start(State.currentLevel));
       document.getElementById("pauseMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
       document.getElementById("resetLevelBtn")?.addEventListener("click", () => Level1System.start(State.currentLevel));
+
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && State.mode === "level1") {
+          Level1System.togglePause();
+        }
+      });
       document.getElementById("backToMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
       document.getElementById("replayLevelBtn")?.addEventListener("click", () => Level1System.start(State.currentLevel));
       document.getElementById("completeMenuBtn")?.addEventListener("click", () => Level1System.backToMenu());
@@ -2059,10 +2069,10 @@
     const rawDelta = (timestamp - State.lastTimestamp) / 1000;
     const delta = Math.min(Math.max(rawDelta, 0), CONFIG.maxDeltaSeconds);
     State.lastTimestamp = timestamp;
-    State.elapsed += delta;
 
-    // Pause gameplay updates when paused or when Victory / Game Over overlay is active
+    // Pause all simulation (gears, pendulum, platforms, player, hazards) when paused or on end overlays
     if (!State.paused && State.mode !== "complete" && State.mode !== "gameover") {
+      State.elapsed += delta;
       TempoShiftSystem.update(delta);
       NodeController.update(delta);
       PlatformSystem.update(delta);
